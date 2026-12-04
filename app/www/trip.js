@@ -130,12 +130,12 @@
     if (mp._base) { mp.removeLayer(mp._base); } if (mp._ref) { mp.removeLayer(mp._ref); mp._ref = null; }
     const dark = isDark();
     const url = mp._fallback ? OSM : ESRI + (dark ? "Canvas/World_Dark_Gray_Base" : "World_Street_Map") + "/MapServer/tile/{z}/{y}/{x}";
-    mp._base = L.tileLayer(url, { maxZoom: 19, maxNativeZoom: mp._fallback ? 19 : (dark ? 16 : 19),
+    mp._base = L.tileLayer(url, { crossOrigin: true, maxZoom: 19, maxNativeZoom: mp._fallback ? 19 : (dark ? 16 : 19),
       attribution: mp._fallback ? "© OpenStreetMap" : "Tiles © Esri" }).addTo(mp);
     let errs = 0;
     mp._base.on("tileerror", () => { if (!mp._fallback && ++errs >= 3) { mp._fallback = true; setTiles(mp); } });
     if (dark && !mp._fallback) mp._ref = L.tileLayer(ESRI + "Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 19, maxNativeZoom: 16, pane: "overlayPane" }).addTo(mp);
+      { crossOrigin: true, maxZoom: 19, maxNativeZoom: 16, pane: "overlayPane" }).addTo(mp);
   }
   function retile() { Object.values(maps).forEach(setTiles); }
 
