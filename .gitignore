@@ -1,0 +1,5 @@
+private/
+docs/
+site/
+__pycache__/
+*.pyc
