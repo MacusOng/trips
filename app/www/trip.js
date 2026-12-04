@@ -122,12 +122,22 @@
     },
   };
 
-  // CARTO basemaps: CORS-enabled, with a real dark style for the dark themes
-  const tileUrl = () => {
-    const dark = document.documentElement.getAttribute("data-bs-theme") === "dark";
-    return `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "rastertiles/voyager"}/{z}/{x}/{y}{r}.png`;
-  };
-  function retile() { Object.values(maps).forEach(mp => mp._tiles && mp._tiles.setUrl(tileUrl())); }
+  // Esri basemaps (no key); dark themes get Dark Gray + labels. Any tile error falls back to OpenStreetMap.
+  const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+  const isDark = () => document.documentElement.getAttribute("data-bs-theme") === "dark";
+  const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  function setTiles(mp) {
+    if (mp._base) { mp.removeLayer(mp._base); } if (mp._ref) { mp.removeLayer(mp._ref); mp._ref = null; }
+    const dark = isDark();
+    const url = mp._fallback ? OSM : ESRI + (dark ? "Canvas/World_Dark_Gray_Base" : "World_Street_Map") + "/MapServer/tile/{z}/{y}/{x}";
+    mp._base = L.tileLayer(url, { maxZoom: 19, maxNativeZoom: mp._fallback ? 19 : (dark ? 16 : 19),
+      attribution: mp._fallback ? "© OpenStreetMap" : "Tiles © Esri" }).addTo(mp);
+    let errs = 0;
+    mp._base.on("tileerror", () => { if (!mp._fallback && ++errs >= 3) { mp._fallback = true; setTiles(mp); } });
+    if (dark && !mp._fallback) mp._ref = L.tileLayer(ESRI + "Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 19, maxNativeZoom: 16, pane: "overlayPane" }).addTo(mp);
+  }
+  function retile() { Object.values(maps).forEach(setTiles); }
 
   // live clocks — "here" follows the phone's time zone, which updates with your location
   const CLOCKS = [["Vancouver", "America/Vancouver"], ["Kuala Lumpur", "Asia/Kuala_Lumpur"], ["Berlin", "Europe/Berlin"]];
@@ -162,8 +172,7 @@
     el.style.display = "block";
     if (!maps[m.div]) {
       maps[m.div] = L.map(el, { zoomControl: true });
-      maps[m.div]._tiles = L.tileLayer(tileUrl(), { maxZoom: 19, subdomains: "abcd", crossOrigin: true,
-        attribution: "© OpenStreetMap © CARTO" }).addTo(maps[m.div]);
+      setTiles(maps[m.div]);
       maps[m.div]._lay = L.layerGroup().addTo(maps[m.div]);
     }
     const map = maps[m.div], lay = map._lay; lay.clearLayers();
