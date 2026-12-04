@@ -42,7 +42,7 @@ app_ui = ui.page_fluid(
   ui.div(ui.tags.span("✈ ", ui.output_ui("trip_name", inline=True), class_="tt"),
          ui.tags.span("offline", id="offline_tag", class_="offtag"), theme_select(), class_="topbar"),
   ui.navset_underline(
-    ui.nav_panel("📍 Today", ui.div(id="wx"), ui.output_ui("today"), ui.div(id="map_today", class_="map"), value="today"),
+    ui.nav_panel("📍 Today", ui.div(id="clocks", class_="clocks"), ui.div(id="wx"), ui.output_ui("today"), ui.div(id="map_today", class_="map"), value="today"),
     ui.nav_panel("🗓 Days",
                  ui.output_ui("day_picker"), ui.output_ui("day_view"), ui.div(id="map_days", class_="map"), value="days"),
     ui.nav_panel("🎫 Book", ui.output_ui("bookings"), value="book"),

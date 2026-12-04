@@ -46,7 +46,7 @@ self.addEventListener("fetch", (event) => {
     if (url.searchParams.get("coi") === "1" || req.referrer.includes("coi=1")) return;
     event.stopImmediatePropagation();
     event.respondWith(url.pathname.startsWith(base + "shinylive/") ? tripCacheFirst(req, "runtime") : tripNetworkFirst(req));
-  } else if (url.hostname.endsWith("tile.openstreetmap.org")) {
+  } else if (url.hostname.endsWith("basemaps.cartocdn.com")) {
     event.stopImmediatePropagation();
     event.respondWith(tripCacheFirst(req, "tiles"));
   } else if (url.hostname === "cdn.jsdelivr.net" && url.pathname.startsWith("/pyodide/")) {

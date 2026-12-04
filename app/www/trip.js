@@ -91,7 +91,7 @@
   }
 
   window.TripApp = {
-    setTheme(t) { applyTheme(t); },
+    setTheme(t) { applyTheme(t); retile(); },
     lang(code) { Shiny.setInputValue("goto_lang", code, { priority: "event" }); },
     unlock() {
       const p = document.getElementById("pass").value;
@@ -122,6 +122,39 @@
     },
   };
 
+  // CARTO basemaps: CORS-enabled, with a real dark style for the dark themes
+  const tileUrl = () => {
+    const dark = document.documentElement.getAttribute("data-bs-theme") === "dark";
+    return `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "rastertiles/voyager"}/{z}/{x}/{y}{r}.png`;
+  };
+  function retile() { Object.values(maps).forEach(mp => mp._tiles && mp._tiles.setUrl(tileUrl())); }
+
+  // live clocks — "here" follows the phone's time zone, which updates with your location
+  const CLOCKS = [["Vancouver", "America/Vancouver"], ["Kuala Lumpur", "Asia/Kuala_Lumpur"], ["Berlin", "Europe/Berlin"]];
+  const offMin = (tz, d) => {
+    const s = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "shortOffset" }).formatToParts(d)
+      .find(p => p.type === "timeZoneName").value.replace("GMT", "");
+    if (!s) return 0;
+    const [h, mm] = s.split(":"); return parseInt(h) * 60 + Math.sign(parseInt(h) || 1) * (parseInt(mm) || 0);
+  };
+  function tick() {
+    const el = document.getElementById("clocks"); if (!el) return;
+    const now = new Date(), here = Intl.DateTimeFormat().resolvedOptions().timeZone, hOff = offMin(here, now);
+    const ymd = tz => now.toLocaleDateString("en-CA", { timeZone: tz });
+    const cell = (name, tz, isHere) => {
+      const t = now.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+      const dd = ymd(tz) > ymd(here) ? " · tmrw" : ymd(tz) < ymd(here) ? " · yday" : "";
+      const diff = (offMin(tz, now) - hOff) / 60;
+      const rel = isHere ? "you" : diff === 0 ? "same" : (diff > 0 ? "+" : "−") + Math.abs(diff) + "h";
+      return `<div class="clk${isHere ? " here" : ""}"><span>${isHere ? "📍 " : ""}${name}</span><b>${t}</b><small>${rel}${dd}</small></div>`;
+    };
+    const known = CLOCKS.some(c => c[1] === here);
+    const cells = CLOCKS.map(c => cell(c[0], c[1], c[1] === here));
+    if (!known) cells.unshift(cell(here.split("/").pop().replace(/_/g, " "), here, true));
+    el.innerHTML = cells.join("");
+  }
+  document.addEventListener("DOMContentLoaded", () => { tick(); setInterval(tick, 1000); });
+
   function drawMap(m) {
     const el = document.getElementById(m.div);
     if (!el || !window.L) { pending[m.div] = m; return; }
@@ -129,8 +162,8 @@
     el.style.display = "block";
     if (!maps[m.div]) {
       maps[m.div] = L.map(el, { zoomControl: true });
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-        { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(maps[m.div]);
+      maps[m.div]._tiles = L.tileLayer(tileUrl(), { maxZoom: 19, subdomains: "abcd", crossOrigin: true,
+        attribution: "© OpenStreetMap © CARTO" }).addTo(maps[m.div]);
       maps[m.div]._lay = L.layerGroup().addTo(maps[m.div]);
     }
     const map = maps[m.div], lay = map._lay; lay.clearLayers();

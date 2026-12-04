@@ -19,8 +19,7 @@
 [data-theme="contrast"] .ck { border-left-width: 5px; }
 [data-theme="contrast"] body { font-weight: 500; }
 /* dark map tiles */
-[data-theme="midnight"] .leaflet-tile-pane, [data-theme="forest"] .leaflet-tile-pane, [data-theme="contrast"] .leaflet-tile-pane
-  { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.95); }
+.leaflet-container { background: var(--card); }
 
 html, body { --bs-body-bg: var(--paper); --bs-body-color: var(--ink); --bs-border-color: var(--line);
   --bs-secondary-color: var(--muted); --bs-link-color-rgb: initial; }
@@ -121,3 +120,12 @@ details summary { color: var(--muted); }
 .ph .pm { font-size: .88rem; color: var(--muted); }
 #lang .form-check-inline { margin-right: 10px; }
 [data-theme="contrast"] .meter { background: #000; border: 1px solid #fff; }
+
+/* live clocks */
+.clocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 6px; margin: 4px 0 6px; }
+.clk { background: var(--card); border-radius: 8px; padding: 6px 4px; text-align: center; box-shadow: var(--shadow); }
+.clk span { display: block; font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clk b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.clk small { font-size: .68rem; color: var(--muted); }
+.clk.here { outline: 2px solid var(--accent); }
+[data-theme="contrast"] .clk { border: 1px solid #fff; }
