@@ -90,7 +90,81 @@
       `<div class="w3">${days}</div>${stamp}</div>`;
   }
 
+  // ---------- receipts: photo -> on-device OCR (Tesseract, loaded on first use) -> prefill the form
+  const CITY_CUR = { "Reykjavík": "ISK", "Amsterdam": "EUR", "Berlin": "EUR", "Potsdam": "EUR", "Vancouver": "CAD", "Penang": "MYR" };
+  const CAT_HINTS = [[/bónus|krónan|albert heijn|\bah\b|jumbo|lidl|aldi|rewe|edeka|netto|penny|kaufland|spar|bäcker|bakker|café|cafe|restaurant|imbiss|kebab|pizza|coffee|kaffi|glühwein|starbucks/i, "Food"],
+    [/\bns\b|gvb|bvg|\bdb\b|deutsche bahn|strætó|flybus|ov-?chip|ticket|fahrkarte|taxi|uber|bolt/i, "Transit"],
+    [/museum|museu|eintritt|entree|admission|zoo|artis|palace|schloss|tour/i, "Entry"],
+    [/souvenir|gift|jellycat|ampelmann|kadewe|book|buch|boek|penninn/i, "Souvenir"]];
+  let ocrWorker = null, pendingRid = "";
+  const ocrBase = () => { try { return new URL("ocr/", parent.location.href).href; } catch (e) { return new URL("../ocr/", location.href).href; } };
+  function loadScript(src) { return new Promise((ok, no) => { const t = document.createElement("script"); t.src = src; t.onload = ok; t.onerror = no; document.head.appendChild(t); }); }
+  async function getOcr(msg) {
+    if (ocrWorker) return ocrWorker;
+    const base = ocrBase();
+    if (!window.Tesseract) await loadScript(base + "tesseract.min.js");
+    ocrWorker = await Tesseract.createWorker("eng", 1, {
+      workerPath: base + "worker.min.js", corePath: base, langPath: base, workerBlobURL: true,
+      logger: m => { if (m.status && m.progress != null) msg(`${m.status.replace("recognizing text", "Reading receipt")} ${Math.round(m.progress * 100)}%`); } });
+    return ocrWorker;
+  }
+  function idb() { return new Promise((ok, no) => { const r = indexedDB.open("tripapp", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("receipts"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+  async function idbDo(mode, fn) { const db = await idb(); return new Promise((ok, no) => {
+    const tx = db.transaction("receipts", mode), st = tx.objectStore("receipts"), q = fn(st);
+    tx.oncomplete = () => ok(q && q.result); tx.onerror = () => no(tx.error); }); }
+  function shrink(img, max, gray) {
+    const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const x = c.getContext("2d"); if (gray) x.filter = "grayscale(1) contrast(1.4)"; x.drawImage(img, 0, 0, c.width, c.height); return c;
+  }
+  const num = s => parseFloat(s.replace(/\s/g, "").replace(/[.,](?=\d{3}\b)/g, "").replace(",", "."));
+  function parseReceipt(text) {
+    const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+    const money = /(\d{1,3}(?:[ .,]\d{3})*[.,]\d{2}|\d{1,7}[.,]\d{2})(?!\d)/g;
+    const KEY = /(total|summe|gesamt|totaal|te betalen|zu zahlen|samtals|alls|grand|amount due|betrag|subtotal)/i;
+    let best = null;
+    for (const l of lines) if (KEY.test(l)) { const m = [...l.matchAll(money)]; if (m.length) { const v = num(m[m.length - 1][1]);
+      if (!/subtotal/i.test(l) || !best) best = v; } }
+    let isk = null;  // Icelandic receipts often have no decimals: "Samtals 4.590"
+    if (best == null) for (const l of lines) if (KEY.test(l)) { const m = l.match(/(\d{1,3}(?:[.,]\d{3})+|\d{3,6})\s*(kr|isk)?\s*$/i); if (m) { isk = num(m[1].replace(/[.,]/g, "")); break; } }
+    if (best == null && isk == null) { const all = [...text.matchAll(money)].map(m => num(m[1])).filter(v => v < 5000); if (all.length) best = Math.max(...all); }
+    const merchant = (lines.find(l => /[A-Za-zÀ-ÿ]{3,}/.test(l) && !/^(rechnung|receipt|kassenbon|bon|kvittun|invoice)/i.test(l)) || "").replace(/[^\p{L}\p{N} &'.\-]/gu, "").trim().slice(0, 40);
+    let cat = "Other"; for (const [re, c] of CAT_HINTS) if (re.test(text)) { cat = c; break; }
+    return { total: best ?? isk, merchant, cat };
+  }
+  const setField = (id, v) => { const el = document.getElementById(id); if (el && v != null) $(el).val(v).trigger("change"); };
+  const sBox = () => document.getElementById("scan_box"), sMsg = t => { const m = document.getElementById("scan_msg"); if (m) m.textContent = t; };
+
   window.TripApp = {
+    async scan(input) {
+      const f = input.files && input.files[0]; input.value = ""; if (!f) return;
+      const img = await createImageBitmap(f, { imageOrientation: "from-image" });
+      const keep = shrink(img, 1000, false), blob = await new Promise(r => keep.toBlob(r, "image/jpeg", .6));
+      pendingRid = "r" + Date.now(); await idbDo("readwrite", st => st.put(blob, pendingRid));
+      Shiny.setInputValue("rid", pendingRid);
+      document.getElementById("scan_prev").src = URL.createObjectURL(blob); sBox().classList.add("on");
+      sMsg("Loading the receipt reader… (first time ~11 MB, then saved)");
+      try {
+        const w = await getOcr(sMsg); sMsg("Reading receipt…");
+        const { data } = await w.recognize(shrink(img, 1800, true));
+        const r = parseReceipt(data.text);
+        if (r.total != null) setField("amt", r.total);
+        if (window.__city && CITY_CUR[window.__city]) setField("cur", CITY_CUR[window.__city]);
+        setField("cat", r.cat); if (r.merchant) setField("note", r.merchant);
+        sMsg(r.total != null ? `Found ${r.total}${r.merchant ? " at " + r.merchant : ""} — check it, then tap Add.` : "Couldn't find the total — type it in, the photo is kept.");
+      } catch (e) { console.error("receipt OCR failed", e); sMsg("Couldn't read it here (no signal on first use?). Type the amount — the photo is kept."); }
+    },
+    clearScan() {
+      if (pendingRid) idbDo("readwrite", st => st.delete(pendingRid));
+      pendingRid = ""; Shiny.setInputValue("rid", ""); sBox().classList.remove("on"); sMsg("");
+    },
+    async showReceipt(rid) {
+      const blob = await idbDo("readonly", st => st.get(rid));
+      if (!blob) { alert("That photo isn't on this phone."); return; }
+      const o = document.createElement("div"); o.className = "rcview"; o.onclick = () => o.remove();
+      o.innerHTML = `<img src="${URL.createObjectURL(blob)}"><div>Tap to close</div>`; document.body.appendChild(o);
+    },
     setTheme(t) { applyTheme(t); retile(); },
     lang(code) { Shiny.setInputValue("goto_lang", code, { priority: "event" }); },
     unlock() {
@@ -109,12 +183,13 @@
     },
     delExpense(i) {
       if (!confirm("Delete this expense?")) return;
-      const s = state(), tid = window.__tid; (s.expenses[tid] || []).splice(i, 1); save(s);
+      const s = state(), tid = window.__tid, gone = (s.expenses[tid] || []).splice(i, 1)[0]; save(s);
+      if (gone && gone.rid) idbDo("readwrite", st => st.delete(gone.rid));
     },
     exportCSV() {
-      const s = state(), rows = [["trip", "date", "amount", "currency", "category", "paid", "note"]];
+      const s = state(), rows = [["trip", "date", "amount", "currency", "category", "paid", "note", "receipt"]];
       for (const [tid, ex] of Object.entries(s.expenses || {})) for (const e of ex)
-        rows.push([tid, e.date, e.amt, e.cur, e.cat, e.pay || "", (e.note || "").replace(/"/g, "'")]);
+        rows.push([tid, e.date, e.amt, e.cur, e.cat, e.pay || "", (e.note || "").replace(/"/g, "'"), e.rid ? "photo on phone" : ""]);
       const csv = rows.map(r => r.map(v => `"${v}"`).join(",")).join("\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -126,16 +201,31 @@
   const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
   const isDark = () => document.documentElement.getAttribute("data-bs-theme") === "dark";
   const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const MODE_KEY = "tripapp_mapmode";
   function setTiles(mp) {
-    if (mp._base) { mp.removeLayer(mp._base); } if (mp._ref) { mp.removeLayer(mp._ref); mp._ref = null; }
-    const dark = isDark();
-    const url = mp._fallback ? OSM : ESRI + (dark ? "Canvas/World_Dark_Gray_Base" : "World_Street_Map") + "/MapServer/tile/{z}/{y}/{x}";
-    mp._base = L.tileLayer(url, { crossOrigin: true, maxZoom: 19, maxNativeZoom: mp._fallback ? 19 : (dark ? 16 : 19),
-      attribution: mp._fallback ? "© OpenStreetMap" : "Tiles © Esri" }).addTo(mp);
+    [mp._base, mp._ref, mp._ref2].forEach(l => l && mp.removeLayer(l)); mp._ref = mp._ref2 = null;
+    const sat = ls.get(MODE_KEY) === "sat", dark = isDark(), o = { crossOrigin: true, maxZoom: 19 };
+    let url, native = 19, attr = "Tiles © Esri";
+    if (mp._fallback) { url = OSM; attr = "© OpenStreetMap"; }
+    else if (sat) url = ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}";
+    else { url = ESRI + (dark ? "Canvas/World_Dark_Gray_Base" : "World_Street_Map") + "/MapServer/tile/{z}/{y}/{x}"; native = dark ? 16 : 19; }
+    mp._base = L.tileLayer(url, { ...o, maxNativeZoom: native, attribution: attr }).addTo(mp);
     let errs = 0;
     mp._base.on("tileerror", () => { if (!mp._fallback && ++errs >= 3) { mp._fallback = true; setTiles(mp); } });
-    if (dark && !mp._fallback) mp._ref = L.tileLayer(ESRI + "Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-      { crossOrigin: true, maxZoom: 19, maxNativeZoom: 16, pane: "overlayPane" }).addTo(mp);
+    if (mp._fallback) return;
+    if (sat) {
+      mp._ref = L.tileLayer(ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { ...o, pane: "overlayPane" }).addTo(mp);
+      mp._ref2 = L.tileLayer(ESRI + "Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { ...o, pane: "overlayPane", opacity: .7 }).addTo(mp);
+    } else if (dark) mp._ref = L.tileLayer(ESRI + "Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { ...o, maxNativeZoom: 16, pane: "overlayPane" }).addTo(mp);
+    if (mp._btn) mp._btn.textContent = sat ? "🗺 Map" : "🛰 Satellite";
+  }
+  function addModeButton(mp) {
+    const C = L.Control.extend({ options: { position: "topright" }, onAdd() {
+      const b = L.DomUtil.create("button", "mapmode"); b.type = "button";
+      L.DomEvent.disableClickPropagation(b);
+      b.onclick = () => { ls.set(MODE_KEY, ls.get(MODE_KEY) === "sat" ? "map" : "sat"); retile(); };
+      mp._btn = b; return b; } });
+    new C().addTo(mp);
   }
   function retile() { Object.values(maps).forEach(setTiles); }
 
@@ -172,7 +262,7 @@
     el.style.display = "block";
     if (!maps[m.div]) {
       maps[m.div] = L.map(el, { zoomControl: true });
-      setTiles(maps[m.div]);
+      addModeButton(maps[m.div]); setTiles(maps[m.div]);
       maps[m.div]._lay = L.layerGroup().addTo(maps[m.div]);
     }
     const map = maps[m.div], lay = map._lay; lay.clearLayers();
@@ -201,10 +291,13 @@
     Shiny.setInputValue("ready", Date.now());
     Shiny.addCustomMessageHandler("map", drawMap);
     Shiny.addCustomMessageHandler("wx", weather);
+    Shiny.addCustomMessageHandler("city", c => { window.__city = c; });
     Shiny.addCustomMessageHandler("tid", t => { window.__tid = t; });
     Shiny.addCustomMessageHandler("add_expense", e => {
       const s = state(), tid = window.__tid;
       s.expenses = s.expenses || {}; s.expenses[tid] = s.expenses[tid] || []; s.expenses[tid].push(e); save(s);
+      const a = document.getElementById("amt"); if (a) a.value = "";
+      if (e.rid) { pendingRid = ""; Shiny.setInputValue("rid", ""); const b = sBox(); if (b) b.classList.remove("on"); sMsg(""); }
     });
   });
   document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "pass") window.TripApp.unlock(); });

@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install shinylive==0.8.13 shiny
-      - run: shinylive export app site && touch site/.nojekyll && python tools/patch_site.py site
+      - run: shinylive export app site && touch site/.nojekyll && python tools/patch_site.py site && python tools/fetch_ocr.py site
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
       - id: d

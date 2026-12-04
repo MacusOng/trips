@@ -20,3 +20,4 @@ for f in sorted((ROOT / "private").glob("*.json")):
 subprocess.run(["shinylive", "export", str(ROOT / "app"), str(ROOT / "docs")], check=True)
 (ROOT / "docs" / ".nojekyll").touch()
 subprocess.run([sys.executable, str(ROOT / "tools" / "patch_site.py"), str(ROOT / "docs")], check=True)
+subprocess.run([sys.executable, str(ROOT / "tools" / "fetch_ocr.py"), str(ROOT / "docs")], check=True)

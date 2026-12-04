@@ -45,7 +45,7 @@ self.addEventListener("fetch", (event) => {
         url.pathname.endsWith("/shinylive-inject-socket.js") || url.pathname === "/esbuild") return;
     if (url.searchParams.get("coi") === "1" || req.referrer.includes("coi=1")) return;
     event.stopImmediatePropagation();
-    event.respondWith(url.pathname.startsWith(base + "shinylive/") ? tripCacheFirst(req, "runtime") : tripNetworkFirst(req));
+    event.respondWith(url.pathname.startsWith(base + "shinylive/") || url.pathname.startsWith(base + "ocr/") ? tripCacheFirst(req, "runtime") : tripNetworkFirst(req));
   } else if ((url.hostname === "server.arcgisonline.com" || url.hostname.endsWith("tile.openstreetmap.org"))) {
     event.stopImmediatePropagation();
     event.respondWith(tripCacheFirst(req, "tiles"));

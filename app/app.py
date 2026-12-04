@@ -49,6 +49,11 @@ app_ui = ui.page_fluid(
     ui.nav_panel("☑ To-do", ui.output_ui("checklist"), value="todo"),
     ui.nav_panel("€ Spend",
                  ui.div(
+                     ui.HTML('<div class="scan"><label class="btn btn-outline-secondary w-100">📷 Scan receipt'
+                             '<input type="file" id="rcpt" accept="image/*" capture="environment" hidden '
+                             'onchange="TripApp.scan(this)"></label>'
+                             '<div id="scan_box" class="scanbox"><img id="scan_prev" alt=""><div id="scan_msg"></div>'
+                             '<a href="#" onclick="TripApp.clearScan();return false">✕ discard photo</a></div></div>'),
                      ui.row(ui.column(5, ui.input_numeric("amt", "Amount", None, min=0, step=0.5)),
                             ui.column(3, ui.input_select("cur", "Cur", ["EUR", "ISK", "CAD", "USD", "MYR"])),
                             ui.column(4, ui.input_select("cat", "Type", ["Food", "Transit", "Entry", "Souvenir", "Other"]))),
@@ -243,6 +248,7 @@ def server(input, output, session):
         if wcity in CITY_LL:
             lat, lon = CITY_LL[wcity]
             await session.send_custom_message("wx", dict(city=wcity, lat=lat, lon=lon))
+            await session.send_custom_message("city", wcity)
         else:
             await session.send_custom_message("wx", {})
         # today's spend vs target (during the trip)
@@ -330,7 +336,7 @@ def server(input, output, session):
             return
         await session.send_custom_message("add_expense", dict(
             date=today_str(), amt=float(input.amt()), cur=input.cur(), cat=input.cat(),
-            note=input.note() or "", pay=input.pay()))
+            note=input.note() or "", pay=input.pay(), rid=getin("rid") or ""))
         ui.update_numeric("amt", value=None)
         ui.update_text("note", value="")
 
@@ -380,7 +386,9 @@ def server(input, output, session):
             h += f'<div class="ms">Plus €{city_spent["Before trip"]:.0f} logged before the trip (counted in the whole-trip bar).</div>'
 
         rows = "".join(
-            f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}<br><small>{esc(e["note"])}</small></td>'
+            f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}<br><small>{esc(e["note"])}</small>'
+            + (f' <a href="#" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\');return false">🧾</a>' if e.get("rid") else "")
+            + '</td>'
             f'<td>{e.get("pay","")}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'
             for i, e in reversed(list(enumerate(ex))))
         h += f'<table class="table table-sm mt-3"><tbody>{rows}</tbody></table>'
