@@ -1,6 +1,6 @@
 """Mako's trip companion — Python Shiny, runs fully in the browser (Shinylive).
 Trip data ships encrypted (AES-GCM); it is decrypted on the phone with your passphrase.
-Ticks and expenses live in the phone's local storage."""
+Ticks, expenses and the colour theme live in the phone's local storage."""
 import json
 from datetime import date, timedelta
 from pathlib import Path
@@ -8,12 +8,20 @@ from html import escape as esc
 
 from shiny import App, reactive, render, ui
 
+from phrases import PHRASES, CITY_LANG
+
 HERE = Path(__file__).parent
 ENC = {p.stem.replace(".enc", ""): json.loads(p.read_text()) for p in sorted((HERE / "trips").glob("*.enc.json"))}
 
 CITY_COL = {"Vancouver": "#3C5A8A", "Reykjavík": "#1B6E8C", "Amsterdam": "#CF5A26", "Berlin": "#96701A",
             "Potsdam": "#96701A", "Penang": "#2E7D5B"}
+# city centres for the weather card (not private)
+CITY_LL = {"Vancouver": (49.2827, -123.1207), "Reykjavík": (64.1466, -21.9426), "Amsterdam": (52.3676, 4.9041),
+           "Berlin": (52.5200, 13.4050), "Potsdam": (52.3906, 13.0645), "Penang": (5.4141, 100.3288)}
+BUDGET_CITY = {"Potsdam": "Berlin"}  # day trips count toward the base city
 FLAG = {"red": "#C0392B", "amber": "#D68910", "blue": "#1F6FB2", "green": "#2E7D5B"}
+THEMES = {"midnight": "🌙 Midnight", "desert": "🏜 Desert", "forest": "🌲 Forest", "contrast": "◐ High contrast",
+          "light": "☀ Light"}
 
 
 def gmaps(lat, lon):
@@ -24,14 +32,21 @@ def fmt_day(d):
     return date.fromisoformat(d).strftime("%a %d %b")
 
 
+def theme_select():
+    opts = "".join(f'<option value="{k}">{v}</option>' for k, v in THEMES.items())
+    return ui.HTML(f'<select id="theme_pick" class="themesel" aria-label="Colour theme" '
+                   f'onchange="TripApp.setTheme(this.value)">{opts}</select>')
+
+
 app_ui = ui.page_fluid(
-  ui.div(ui.tags.span("✈ ", ui.output_ui("trip_name", inline=True)), class_="topbar"),
+  ui.div(ui.tags.span("✈ ", ui.output_ui("trip_name", inline=True), class_="tt"),
+         ui.tags.span("offline", id="offline_tag", class_="offtag"), theme_select(), class_="topbar"),
   ui.navset_underline(
-    ui.nav_panel("📍 Today", ui.output_ui("today"), ui.div(id="map_today", class_="map")),
+    ui.nav_panel("📍 Today", ui.div(id="wx"), ui.output_ui("today"), ui.div(id="map_today", class_="map"), value="today"),
     ui.nav_panel("🗓 Days",
-                 ui.output_ui("day_picker"), ui.output_ui("day_view"), ui.div(id="map_days", class_="map")),
-    ui.nav_panel("🎫 Book", ui.output_ui("bookings")),
-    ui.nav_panel("☑ To-do", ui.output_ui("checklist")),
+                 ui.output_ui("day_picker"), ui.output_ui("day_view"), ui.div(id="map_days", class_="map"), value="days"),
+    ui.nav_panel("🎫 Book", ui.output_ui("bookings"), value="book"),
+    ui.nav_panel("☑ To-do", ui.output_ui("checklist"), value="todo"),
     ui.nav_panel("€ Spend",
                  ui.div(
                      ui.row(ui.column(5, ui.input_numeric("amt", "Amount", None, min=0, step=0.5)),
@@ -41,11 +56,14 @@ app_ui = ui.page_fluid(
                      ui.row(ui.column(6, ui.input_select("pay", "Paid with", ["Cash", "Card"])),
                             ui.column(6, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
                      class_="card p-3 mb-3"),
-                 ui.output_ui("spend")),
+                 ui.output_ui("spend"), value="spend"),
+    ui.nav_panel("🗣 Say",
+                 ui.input_radio_buttons("lang", None, {k: v["label"] for k, v in PHRASES.items()}, selected="de", inline=True),
+                 ui.output_ui("phrases"), value="say"),
     id="tabs"),
     ui.tags.head(
         ui.tags.meta(name="viewport", content="width=device-width, initial-scale=1"),
-        ui.tags.meta(name="theme-color", content="#1F2A30"),
+        ui.tags.meta(name="theme-color", content="#070C16"),
         ui.tags.link(rel="stylesheet", href="leaflet/leaflet.css"),
         ui.tags.script(src="leaflet/leaflet.js"),
         ui.tags.link(rel="stylesheet", href="style.css"),
@@ -61,6 +79,7 @@ app_ui = ui.page_fluid(
                           class_="mb-3 d-block"),
             ui.tags.button("Unlock", id="unlock_btn", class_="btn btn-primary w-100", onclick="TripApp.unlock()"),
             ui.p("", id="unlock_msg", class_="text-danger mt-2"),
+            ui.p("Open it once on Wi-Fi — after that it works with no signal.", class_="small muted mt-3"),
             class_="lockbox"),
         ui.div(ui.tags.button("Lock & forget passphrase", class_="btn btn-sm btn-outline-secondary",
                               onclick="TripApp.lock()"),
@@ -121,12 +140,57 @@ def server(input, output, session):
         t = trip()
         return state().get(key, {}).get(t["id"], {} if key != "expenses" else []) if t else {}
 
+    # ---------- budget helpers
+    @reactive.calc
+    def city_by_date():
+        """Every date of the trip -> budget city (carries the last planned city forward)."""
+        t = trip()
+        plan = {d["date"]: d["city"] for d in t["days"]}
+        out, cur = {}, None
+        x, end = date.fromisoformat(t["start"]), date.fromisoformat(t["end"])
+        while x <= end:
+            k = x.isoformat()
+            cur = plan.get(k, cur)
+            out[k] = BUDGET_CITY.get(cur, cur)
+            x += timedelta(days=1)
+        return out
+
+    def daily_target(city):
+        t = trip()
+        return t.get("city_daily_eur", {}).get(city, t["daily_target_eur"])
+
+    def exp_city(e):
+        t = trip()
+        if e["date"] < t["start"]:
+            return "Before trip"
+        return city_by_date().get(e["date"], "After trip")
+
+    def to_eur(e):
+        return e["amt"] * trip()["rates_to_eur"].get(e["cur"], 1)
+
+    def meter(label, spent, budget, sub=""):
+        pct = spent / budget * 100 if budget else 0
+        cls = "ok" if pct < 90 else ("warn" if pct <= 100 else "over")
+        left = budget - spent
+        tail = f"€{left:.0f} left" if left >= 0 else f"€{-left:.0f} over"
+        return (f'<div class="mt"><div class="ml"><b>{esc(label)}</b><span>€{spent:.0f} / €{budget:.0f} · {tail}</span></div>'
+                f'<div class="meter {cls}"><i style="width:{min(pct, 100):.1f}%"></i></div>'
+                + (f'<div class="ms">{sub}</div>' if sub else "") + "</div>")
+
     @render.ui
     def trip_name():
         t = trip()
         return t["name"] if t else "Trips"
 
     # ---------- helpers
+    def lang_link(city):
+        code = CITY_LANG.get(city)
+        if not code:
+            return ""
+        p = PHRASES[code]
+        return (f'<a class="langlink" href="#" onclick="TripApp.lang(\'{code}\');return false">'
+                f'🗣 {p["name"]} phrases for {esc(city)} →</a>')
+
     def stop_list(day):
         rows = []
         for s in day["stops"]:
@@ -136,7 +200,8 @@ def server(input, output, session):
         note = f'<div class="note">⚠ {esc(day["note"])}</div>' if day.get("note") else ""
         col = CITY_COL.get(day["city"], "#555")
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}'
-                f'<div class="dt">{esc(day["title"])}</div></div>{note}<ol class="stops">{"".join(rows)}</ol></div>')
+                f'<div class="dt">{esc(day["title"])}</div></div>{note}<ol class="stops">{"".join(rows)}</ol>'
+                f'{lang_link(day["city"])}</div>')
 
     async def send_map(div, day):
         pts = [dict(lat=s["lat"], lon=s["lon"], label=f'{s["time"]} {s["text"]}', place=s["place"])
@@ -160,6 +225,7 @@ def server(input, output, session):
     async def today():
         t = trip()
         if not t:
+            await session.send_custom_message("wx", {})
             return ui.p("Locked.", class_="text-muted")
         td = today_str()
         days = {d["date"]: d for d in t["days"]}
@@ -172,6 +238,18 @@ def server(input, output, session):
             day = days.get(td) or next((d for d in t["days"] if d["date"] >= td), None)
             if day and day["date"] != td:
                 out.append(f'<div class="hero sm">Free day — next plan: {fmt_day(day["date"])}</div>')
+        # weather for where you are (or where the trip starts)
+        wcity = city_by_date().get(td) if t["start"] <= td <= t["end"] else (day["city"] if day else None)
+        if wcity in CITY_LL:
+            lat, lon = CITY_LL[wcity]
+            await session.send_custom_message("wx", dict(city=wcity, lat=lat, lon=lon))
+        else:
+            await session.send_custom_message("wx", {})
+        # today's spend vs target (during the trip)
+        if t["start"] <= td <= t["end"]:
+            bc = city_by_date()[td]
+            spent = sum(to_eur(e) for e in tstate("expenses") if e["date"] == td)
+            out.append(meter(f"Today in {bc}", spent, daily_target(bc)))
         if day:
             out.append(stop_list(day))
         await send_map("map_today", day)
@@ -261,27 +339,69 @@ def server(input, output, session):
         t = trip()
         if not t:
             return ""
-        rates = t["rates_to_eur"]
         ex = tstate("expenses")
-        tot = sum(e["amt"] * rates.get(e["cur"], 1) for e in ex)
-        cash = sum(e["amt"] * rates.get(e["cur"], 1) for e in ex if e.get("pay") == "Cash")
+        tot = sum(to_eur(e) for e in ex)
+        cash = sum(to_eur(e) for e in ex if e.get("pay") == "Cash")
         ndays = len({e["date"] for e in ex}) or 1
         bycat = {}
         for e in ex:
-            bycat[e["cat"]] = bycat.get(e["cat"], 0) + e["amt"] * rates.get(e["cur"], 1)
+            bycat[e["cat"]] = bycat.get(e["cat"], 0) + to_eur(e)
         td = today_str()
-        today_t = sum(e["amt"] * rates.get(e["cur"], 1) for e in ex if e["date"] == td)
+        today_t = sum(to_eur(e) for e in ex if e["date"] == td)
         tgt = t["daily_target_eur"]
         h = (f'<div class="kpis"><div><b>€{today_t:.0f}</b><span>today / €{tgt}</span></div>'
              f'<div><b>€{tot / ndays:.0f}</b><span>avg/day</span></div><div><b>€{tot:.0f}</b><span>total ≈</span></div>'
              f'<div><b>€{cash:.0f}</b><span>cash</span></div></div>')
         h += '<div class="cats">' + " · ".join(f"{k} €{v:.0f}" for k, v in sorted(bycat.items(), key=lambda x: -x[1])) + "</div>"
+
+        # ---- budget bars
+        cbd = city_by_date()
+        city_days = {}
+        for c in cbd.values():
+            city_days[c] = city_days.get(c, 0) + 1
+        city_budget = {c: n * daily_target(c) for c, n in city_days.items()}
+        total_budget = sum(city_budget.values())
+        city_spent = {}
+        for e in ex:
+            c = exp_city(e)
+            city_spent[c] = city_spent.get(c, 0) + to_eur(e)
+        h += '<h5 class="mt-3">Budget</h5>'
+        if td >= t["start"]:
+            elapsed = [k for k in cbd if k <= td]
+            pace_budget = sum(daily_target(cbd[k]) for k in elapsed)
+            trip_spent = sum(v for c, v in city_spent.items() if c != "Before trip")
+            h += meter(f"Pace — day {len(elapsed)} of {len(cbd)}", trip_spent, pace_budget,
+                       "What you should have spent by today at your daily targets.")
+        h += meter(f"Whole trip · {len(cbd)} days", tot, total_budget)
+        for c in dict.fromkeys(cbd.values()):  # trip order
+            n = city_days[c]
+            h += meter(f"{c} · {n} day{'s' if n > 1 else ''} × €{daily_target(c)}", city_spent.get(c, 0), city_budget[c])
+        if city_spent.get("Before trip"):
+            h += f'<div class="ms">Plus €{city_spent["Before trip"]:.0f} logged before the trip (counted in the whole-trip bar).</div>'
+
         rows = "".join(
             f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}<br><small>{esc(e["note"])}</small></td>'
             f'<td>{e.get("pay","")}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'
             for i, e in reversed(list(enumerate(ex))))
-        h += f'<table class="table table-sm mt-2"><tbody>{rows}</tbody></table>'
-        h += '<p class="small text-muted">Rates are rough (set in the trip file). Saved on this phone only — export CSV to log it in the tracker.</p>'
+        h += f'<table class="table table-sm mt-3"><tbody>{rows}</tbody></table>'
+        h += '<p class="small muted">Rates are rough (set in the trip file). Saved on this phone only — export CSV to log it in the tracker.</p>'
+        return ui.HTML(h)
+
+    # ---------- Say (phrase cards — kept separate from the trip data)
+    @reactive.effect
+    @reactive.event(input.goto_lang)
+    def _goto_lang():
+        ui.update_radio_buttons("lang", selected=input.goto_lang())
+        ui.update_navs("tabs", selected="say")
+
+    @render.ui
+    def phrases():
+        p = PHRASES[input.lang()]
+        h = f'<div class="tip">{esc(p["tip"])}</div>'
+        for sec, rows in p["sections"].items():
+            h += f'<h5 class="mt-3">{esc(sec)}</h5>'
+            h += "".join(f'<div class="ph"><div class="pw">{esc(w)}</div><div class="pp">{esc(say)}</div>'
+                         f'<div class="pm">{esc(mean)}</div></div>' for w, say, mean in rows)
         return ui.HTML(h)
 
 

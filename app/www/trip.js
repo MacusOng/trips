@@ -1,6 +1,6 @@
 // Trip app browser helpers: decrypt vault (WebCrypto), local storage state, Leaflet maps.
 (function () {
-  const PASS_KEY = "tripapp_pass", STATE_KEY = "tripapp_state";
+  const PASS_KEY = "tripapp_pass", STATE_KEY = "tripapp_state", THEME_KEY = "tripapp_theme";
   let VAULT = null, TRIPS = {}, maps = {}, pending = {};
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const ls = {
@@ -37,7 +37,62 @@
     }
   }
 
+  // ---------- themes
+  const THEMES = { midnight: ["dark", "#070C16"], desert: ["light", "#6B3E26"], forest: ["dark", "#0A120D"],
+                   contrast: ["dark", "#000000"], light: ["light", "#1F2A30"] };
+  function applyTheme(t) {
+    if (!THEMES[t]) t = "midnight";
+    const h = document.documentElement;
+    h.dataset.theme = t; h.setAttribute("data-bs-theme", THEMES[t][0]);
+    ls.set(THEME_KEY, t);
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = THEMES[t][1];
+    const sel = document.getElementById("theme_pick"); if (sel) sel.value = t;
+    try { parent.document.documentElement.style.background = THEMES[t][1]; parent.document.body.style.background = THEMES[t][1]; } catch (e) {}
+  }
+  applyTheme(ls.get(THEME_KEY));
+  document.addEventListener("DOMContentLoaded", () => {
+    applyTheme(ls.get(THEME_KEY));
+    const off = () => document.body.classList.toggle("offline", !navigator.onLine);
+    window.addEventListener("online", off); window.addEventListener("offline", off); off();
+  });
+
+  // ---------- weather + daylight (Open-Meteo, no key; last result saved for offline)
+  const WX = [[0, "☀️", "Clear"], [1, "🌤", "Mostly clear"], [2, "⛅", "Partly cloudy"], [3, "☁️", "Cloudy"],
+    [45, "🌫", "Fog"], [51, "🌦", "Drizzle"], [56, "🧊", "Freezing drizzle"], [61, "🌧", "Rain"], [66, "🧊", "Freezing rain"],
+    [71, "🌨", "Snow"], [80, "🌦", "Showers"], [85, "🌨", "Snow showers"], [95, "⛈", "Thunder"]];
+  const wxOf = c => { let r = WX[0]; for (const w of WX) if (c >= w[0]) r = w; return r; };
+  const hm = iso => iso.slice(11, 16);
+  async function weather(m) {
+    const el = document.getElementById("wx"); if (!el) return;
+    if (!m || !m.city) { el.innerHTML = ""; return; }
+    const key = "tripapp_wx_" + m.city;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${m.lat}&longitude=${m.lon}` +
+      "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,daylight_duration,precipitation_probability_max" +
+      "&timezone=auto&forecast_days=4";
+    let data = null, savedAt = null, prev = null;
+    try { prev = JSON.parse(ls.get(key)); } catch (e) {}
+    if (prev && Date.now() - prev.at < 30 * 60000) data = prev.data;  // fresh enough: skip the network
+    if (!data) try { const r = await fetch(url); if (r.ok) { data = await r.json(); ls.set(key, JSON.stringify({ at: Date.now(), data })); } } catch (e) {}
+    if (!data) { try { const s = JSON.parse(ls.get(key)); data = s.data; savedAt = s.at; } catch (e) {} }
+    if (!data) { el.innerHTML = `<div class="wx muted">🌐 Weather for ${m.city} loads when you have signal.</div>`; return; }
+    const c = data.current, d = data.daily, [, ic, lab] = wxOf(c.weather_code);
+    const dl = d.daylight_duration[0], dh = Math.floor(dl / 3600), dm = Math.round(dl % 3600 / 60);
+    const days = d.time.slice(1, 4).map((t, i) => {
+      const [, di] = wxOf(d.weather_code[i + 1]);
+      const wd = new Date(t + "T12:00").toLocaleDateString("en-GB", { weekday: "short" });
+      return `<div><span>${wd}</span>${di}<b>${Math.round(d.temperature_2m_max[i + 1])}°</b><small>${Math.round(d.temperature_2m_min[i + 1])}° · ${d.precipitation_probability_max[i + 1] ?? 0}%</small></div>`;
+    }).join("");
+    const stamp = savedAt ? `<div class="ms">Saved ${new Date(savedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} — no signal now</div>` : "";
+    el.innerHTML = `<div class="wx"><div class="wn"><div class="wi">${ic}</div><div><div class="wt">${Math.round(c.temperature_2m)}° <small>feels ${Math.round(c.apparent_temperature)}°</small></div>` +
+      `<div class="muted">${m.city} · ${lab} · wind ${Math.round(c.wind_speed_10m)} km/h</div></div></div>` +
+      `<div class="sun">🌅 ${hm(d.sunrise[0])} → 🌇 ${hm(d.sunset[0])} · <b>${dh}h ${dm}m</b> of daylight</div>` +
+      `<div class="w3">${days}</div>${stamp}</div>`;
+  }
+
   window.TripApp = {
+    setTheme(t) { applyTheme(t); },
+    lang(code) { Shiny.setInputValue("goto_lang", code, { priority: "event" }); },
     unlock() {
       const p = document.getElementById("pass").value;
       if (p) open(p, document.getElementById("remember").checked, false);
@@ -103,6 +158,7 @@
     });
     Shiny.setInputValue("ready", Date.now());
     Shiny.addCustomMessageHandler("map", drawMap);
+    Shiny.addCustomMessageHandler("wx", weather);
     Shiny.addCustomMessageHandler("tid", t => { window.__tid = t; });
     Shiny.addCustomMessageHandler("add_expense", e => {
       const s = state(), tid = window.__tid;
