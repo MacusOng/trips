@@ -136,7 +136,40 @@
   const setField = (id, v) => { const el = document.getElementById(id); if (el && v != null) $(el).val(v).trigger("change"); };
   const sBox = () => document.getElementById("scan_box"), sMsg = t => { const m = document.getElementById("scan_msg"); if (m) m.textContent = t; };
 
+  // ---------- alert / SMS / Wallet text -> form
+  const CUR_RE = [[/€|\beur\b|euro/i, "EUR"], [/\bisk\b|\bkr\.?(?=\s|\d|$)/i, "ISK"], [/\bmyr\b|\brm\s?\d/i, "MYR"],
+                  [/\busd\b|us\$/i, "USD"], [/\bcad\b|c\$|ca\$|\$/i, "CAD"]];
+  function parseAlert(t) {
+    const amt = t.match(/(?:€|\$|kr\.?|rm|eur|isk|cad|usd|myr)\s?(\d{1,3}(?:[ ,.]\d{3})*(?:[.,]\d{2})?|\d+(?:[.,]\d{2})?)|(\d{1,3}(?:[ ,.]\d{3})*(?:[.,]\d{2})|\d+[.,]\d{2}|\d{1,3}(?:[.,]\d{3})+|\d+)\s?(?:€|eur|isk|kr|cad|usd|myr)/i);
+    let cur = null; for (const [re, c] of CUR_RE) if (re.test(t)) { cur = c; break; }
+    let v = null;
+    if (amt) { const raw = amt[1] || amt[2]; v = /[.,]\d{2}$/.test(raw) ? num(raw) : parseFloat(raw.replace(/[ ,.]/g, "")); }
+    const m = t.match(/\b(?:at|bei|hjá|bij|to|merchant:?)\s+([A-Za-zÀ-ÿ0-9&'.\- ]{2,40}?)(?=\s+(?:on|was|for|with|using|am|op|með)\b|[.,;\n]|$)/i);
+    let cat = "Other"; for (const [re, c] of CAT_HINTS) if (re.test(t)) { cat = c; break; }
+    return { amt: v, cur, merchant: m ? m[1].trim() : "", cat, card: /3604|5033|card|karte|kort|visa|mastercard|apple pay|google pay/i.test(t) };
+  }
+
   window.TripApp = {
+    fromText() {
+      const t = (document.getElementById("alert_txt").value || "").trim(), msg = document.getElementById("paste_msg");
+      if (!t) return;
+      const r = parseAlert(t);
+      if (r.amt != null) setField("amt", r.amt);
+      setField("cur", r.cur || (window.__city && CITY_CUR[window.__city]) || "EUR");
+      setField("cat", r.cat); if (r.merchant) setField("note", r.merchant); setField("pay", r.card ? "Card" : "Cash");
+      msg.textContent = r.amt != null ? `Found ${r.amt} ${r.cur || ""}${r.merchant ? " at " + r.merchant : ""} — check, then Add.` : "No amount found — type it in.";
+    },
+    sendLog() {
+      const s = state(), tid = window.__tid, ex = (s.expenses || {})[tid] || [], todo = ex.filter(e => !e.sent);
+      if (!todo.length || !window.__logmail) return;
+      const clean = v => String(v ?? "").replace(/[|\n\r]/g, " ");
+      const lines = todo.map(e => ["TRIPLOG", e.id, e.date, e.amt, e.cur, e.cat, e.pay || "", clean(e.note), e.rid ? "photo" : ""].join("|"));
+      const body = "Trip app log — leave the lines below as they are.\n\n" + lines.join("\n") + "\n";
+      const subj = `[Trip log] ${todo.length} expense${todo.length > 1 ? "s" : ""} · ${todo[0].date}`;
+      todo.forEach(e => e.sent = true); save(s);
+      const url = `mailto:${window.__logmail}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+      const a = document.createElement("a"); a.href = url; a.target = "_top"; document.body.appendChild(a); a.click(); a.remove();
+    },
     async scan(input) {
       const f = input.files && input.files[0]; input.value = ""; if (!f) return;
       const img = await createImageBitmap(f, { imageOrientation: "from-image" });
@@ -293,8 +326,10 @@
     Shiny.addCustomMessageHandler("wx", weather);
     Shiny.addCustomMessageHandler("city", c => { window.__city = c; });
     Shiny.addCustomMessageHandler("tid", t => { window.__tid = t; });
+    Shiny.addCustomMessageHandler("logmail", m => { window.__logmail = m; });
     Shiny.addCustomMessageHandler("add_expense", e => {
       const s = state(), tid = window.__tid;
+      e.id = e.id || ("e" + Date.now().toString(36)); e.at = new Date().toISOString().slice(11, 16);
       s.expenses = s.expenses || {}; s.expenses[tid] = s.expenses[tid] || []; s.expenses[tid].push(e); save(s);
       const a = document.getElementById("amt"); if (a) a.value = "";
       if (e.rid) { pendingRid = ""; Shiny.setInputValue("rid", ""); const b = sBox(); if (b) b.classList.remove("on"); sMsg(""); }

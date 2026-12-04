@@ -53,7 +53,11 @@ app_ui = ui.page_fluid(
                              '<input type="file" id="rcpt" accept="image/*" capture="environment" hidden '
                              'onchange="TripApp.scan(this)"></label>'
                              '<div id="scan_box" class="scanbox"><img id="scan_prev" alt=""><div id="scan_msg"></div>'
-                             '<a href="#" onclick="TripApp.clearScan();return false">✕ discard photo</a></div></div>'),
+                             '<a href="#" onclick="TripApp.clearScan();return false">✕ discard photo</a></div></div>'
+                             '<details class="paste"><summary>📋 Paste a bank alert, SMS or Wallet text</summary>'
+                             '<textarea id="alert_txt" class="form-control" rows="3" placeholder="e.g. A purchase of EUR 12.40 at REWE was made on your card ending 3604"></textarea>'
+                             '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="TripApp.fromText()">Fill the form</button>'
+                             '<span id="paste_msg" class="small muted ms-2"></span></details>'),
                      ui.row(ui.column(5, ui.input_numeric("amt", "Amount", None, min=0, step=0.5)),
                             ui.column(3, ui.input_select("cur", "Cur", ["EUR", "ISK", "CAD", "USD", "MYR"])),
                             ui.column(4, ui.input_select("cat", "Type", ["Food", "Transit", "Entry", "Souvenir", "Other"]))),
@@ -113,6 +117,7 @@ def server(input, output, session):
         t = trip()
         if t:
             await session.send_custom_message("tid", t["id"])
+            await session.send_custom_message("logmail", t.get("log_email", ""))
 
     @reactive.calc
     def trips():
@@ -389,8 +394,12 @@ def server(input, output, session):
             f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}<br><small>{esc(e["note"])}</small>'
             + (f' <a href="#" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\');return false">🧾</a>' if e.get("rid") else "")
             + '</td>'
-            f'<td>{e.get("pay","")}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'
+            f'<td>{e.get("pay","")}{" ✓" if e.get("sent") else ""}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'
             for i, e in reversed(list(enumerate(ex))))
+        unsent = sum(1 for e in ex if not e.get("sent"))
+        h += (f'<div class="sendbox"><button type="button" class="btn btn-primary w-100" onclick="TripApp.sendLog()" '
+              f'{"disabled" if not unsent else ""}>📤 Send {unsent} new to tracker</button>'
+              '<div class="ms">Opens an email to yourself — tap Send. The nightly sync adds them to your tracker sheet.</div></div>')
         h += f'<table class="table table-sm mt-3"><tbody>{rows}</tbody></table>'
         h += '<p class="small muted">Rates are rough (set in the trip file). Saved on this phone only — export CSV to log it in the tracker.</p>'
         return ui.HTML(h)
