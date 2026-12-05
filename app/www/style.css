@@ -23,7 +23,7 @@
 
 html, body { --bs-body-bg: var(--paper); --bs-body-color: var(--ink); --bs-border-color: var(--line);
   --bs-secondary-color: var(--muted); --bs-link-color-rgb: initial; }
-body { background: var(--paper); color: var(--ink); font-size: 15px; }
+body { background: var(--paper); color: var(--ink); font-size: 16px; }
 a { color: var(--link); }
 .muted, .text-muted { color: var(--muted) !important; }
 .card, .form-control, .form-select { background-color: var(--card); color: var(--ink); border-color: var(--line); }
@@ -161,3 +161,42 @@ details summary { color: var(--muted); }
 .dchip.on { background: var(--c); border-color: var(--c); color: #fff; }
 .dchip.on span, .dchip.on i { color: rgba(255,255,255,.85); }
 .dnav { display: flex; justify-content: space-between; align-items: center; font-size: .82rem; color: var(--muted); margin-bottom: 4px; }
+
+/* tick-off stops */
+.stops li { align-items: flex-start; }
+.stk { width: 20px; height: 20px; flex: 0 0 20px; margin-top: 2px; accent-color: var(--c); }
+.stops li.done > div, .stops li.done .tm { opacity: .45; text-decoration: line-through; }
+.prog { float: right; font-size: .75rem; color: var(--muted); font-weight: 600; }
+/* next-up nudge */
+.nextup { display: none; border-radius: 8px; padding: 7px 10px; margin: 6px 0; font-size: .92rem;
+  background: color-mix(in srgb, var(--c) 18%, var(--card)); border-left: 4px solid var(--c); }
+.nextup.soon { background: color-mix(in srgb, var(--warn) 22%, var(--card)); border-left-color: var(--warn); }
+.nextup.late { background: color-mix(in srgb, var(--over) 20%, var(--card)); border-left-color: var(--over); }
+.nextup.ok { border-left-color: var(--ok); }
+/* transit warnings */
+.tw { border-radius: 8px; padding: 7px 10px; margin: 6px 0; font-size: .9rem; border-left: 5px solid; }
+.tw.flight { background: color-mix(in srgb, var(--over) 22%, var(--card)); border-color: var(--over); font-weight: 500; }
+.tw.warn { background: color-mix(in srgb, var(--warn) 20%, var(--card)); border-color: var(--warn); }
+.tw.info { background: color-mix(in srgb, var(--link) 14%, var(--card)); border-color: var(--link); }
+/* way home + last ride */
+.homebtn { display: block; text-align: center; margin: 10px 0 4px; padding: 8px; border-radius: 8px; font-weight: 700;
+  text-decoration: none; background: color-mix(in srgb, var(--c) 22%, var(--card)); color: var(--ink); border: 1px solid var(--c); }
+.ride { font-size: .8rem; color: var(--muted); margin: 4px 0; }
+/* spend chart */
+.spchart { width: 100%; height: auto; display: block; }
+.spchart .bar.over { stroke: var(--over); stroke-width: 2; }
+.spchart .tline { stroke: var(--ink); stroke-dasharray: 4 3; opacity: .5; }
+.spchart .tl, .spchart .bl { font-size: 8px; fill: var(--muted); text-anchor: start; }
+.spchart .bl { text-anchor: middle; }
+/* more colour, less monotony */
+h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px solid var(--accent); }
+.kpis div:nth-child(1) { border-top: 3px solid var(--accent); } .kpis div:nth-child(2) { border-top: 3px solid var(--ok); }
+.kpis div:nth-child(3) { border-top: 3px solid var(--link); } .kpis div:nth-child(4) { border-top: 3px solid var(--warn); }
+.bk { border-left: 4px solid var(--link); }
+.bk .bc { color: var(--link); font-weight: 700; }
+.nav-underline .nav-link[data-value="today"].active { box-shadow: inset 0 -3px 0 #4FC08D; }
+.nav-underline .nav-link[data-value="days"].active { box-shadow: inset 0 -3px 0 #7AA2F7; }
+.nav-underline .nav-link[data-value="book"].active { box-shadow: inset 0 -3px 0 #E0A43C; }
+.nav-underline .nav-link[data-value="todo"].active { box-shadow: inset 0 -3px 0 #F06B6B; }
+.nav-underline .nav-link[data-value="spend"].active { box-shadow: inset 0 -3px 0 #B48EF0; }
+.nav-underline .nav-link[data-value="say"].active { box-shadow: inset 0 -3px 0 #4FC0C0; }

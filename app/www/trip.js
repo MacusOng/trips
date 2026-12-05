@@ -336,6 +336,30 @@
       if (e.rid) { pendingRid = ""; Shiny.setInputValue("rid", ""); const b = sBox(); if (b) b.classList.remove("on"); sMsg(""); }
     });
   });
+  // next-up nudge on Today (a reminder, not a strict schedule)
+  function nextUp() {
+    const box = document.getElementById("nextup"); if (!box) return;
+    const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+    const items = [...document.querySelectorAll("#today .stops li")].map(li => {
+      const m = (li.dataset.t || "").match(/(\d{1,2}):(\d{2})/);
+      return m ? { t: +m[1] * 60 + +m[2], hm: m[0], txt: li.dataset.txt, done: li.classList.contains("done") } : null;
+    }).filter(Boolean);
+    const nxt = items.find(x => !x.done);
+    const fmt = d => d >= 60 ? `${Math.floor(d / 60)} h ${d % 60} min` : `${d} min`;
+    let html = "", cls = "nextup";
+    if (!items.length) { box.style.display = "none"; return; }
+    if (!nxt) { html = "✅ All timed stops done — enjoy the rest of the day."; cls += " ok"; }
+    else if (nxt.t > mins) {
+      const d = nxt.t - mins;
+      html = `⏭ <b>Next: ${nxt.hm}</b> ${nxt.txt} — in ${fmt(d)}`;
+      if (d <= 20) { html += " · <b>time to start moving</b>"; cls += " soon"; }
+    } else if (mins - nxt.t <= 30) { html = `📍 <b>Now: ${nxt.hm}</b> ${nxt.txt} — tick it off when you're done.`; cls += " now"; }
+    else { html = `⏰ <b>Running behind</b> — ${nxt.txt} was at ${nxt.hm}. Move on, or tick it off / skip it.`; cls += " late"; }
+    box.className = cls; box.style.display = "block"; box.innerHTML = html;
+  }
+  setInterval(nextUp, 30000);
+  $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(nextUp, 30); });
+
   // date strip: keep the picked day in view; swipe the day's plan to move a day
   $(document).on("shiny:value", e => {
     if (e.name === "day_picker") setTimeout(() => {

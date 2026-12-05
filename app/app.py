@@ -201,17 +201,44 @@ def server(input, output, session):
         return (f'<a class="langlink" href="#" onclick="TripApp.lang(\'{code}\');return false">'
                 f'🗣 {p["name"]} phrases for {esc(city)} →</a>')
 
-    def stop_list(day):
+    def way_home(d):
+        t = trip()
+        bed = t.get("beds", {}).get(d)
+        if not bed:
+            return ""
+        url = f"https://www.google.com/maps/dir/?api=1&destination={bed['lat']},{bed['lon']}&travelmode=transit"
+        return f'<a class="homebtn" href="{url}" target="_blank">🏠 Way back to {esc(bed["place"])}</a>'
+
+    def transit_for(d):
+        return [x for x in trip().get("transit", []) if x["date"] == d]
+
+    def warn_html(x, prefix=""):
+        icon = {"flight": "🚨", "warn": "⚠️", "info": "ℹ️"}[x["level"]]
+        return f'<div class="tw {x["level"]}">{icon} <b>{prefix}{esc(x["time"])}</b> {esc(x["text"])}</div>'
+
+    def stop_list(day, today_view=False):
+        ticks = tstate("stops")
         rows = []
-        for s in day["stops"]:
+        for i, s in enumerate(day["stops"]):
+            key = f'{day["date"]}_{i}'
+            done = ticks.get(key, False)
             link = f' <a href="{gmaps(s["lat"], s["lon"])}" target="_blank">map ↗</a>' if "lat" in s else ""
             place = f'<div class="pl">{esc(s["place"])}{link}</div>' if "place" in s else ""
-            rows.append(f'<li><span class="tm">{esc(s["time"])}</span><div>{esc(s["text"])}{place}</div></li>')
+            rows.append(f'<li class="{"done" if done else ""}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}">'
+                        f'<input type="checkbox" class="stk" {"checked" if done else ""} aria-label="Done" '
+                        f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
+                        f'<span class="tm">{esc(s["time"])}</span><div>{esc(s["text"])}{place}</div></li>')
         note = f'<div class="note">⚠ {esc(day["note"])}</div>' if day.get("note") else ""
+        warns = "".join(warn_html(x) for x in transit_for(day["date"]))
         col = CITY_COL.get(day["city"], "#555")
-        return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}'
-                f'<div class="dt">{esc(day["title"])}</div></div>{note}<ol class="stops">{"".join(rows)}</ol>'
-                f'{lang_link(day["city"])}</div>')
+        left = sum(1 for i in range(len(day["stops"])) if not ticks.get(f'{day["date"]}_{i}'))
+        prog = f'<span class="prog">{len(day["stops"]) - left}/{len(day["stops"])} done</span>'
+        ride = trip().get("last_ride", {}).get(day["city"], "")
+        ride = f'<div class="ride">🌙 {esc(ride)}</div>' if ride else ""
+        return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
+                f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
+                + ('<div id="nextup" class="nextup"></div>' if today_view else '')
+                + f'<ol class="stops">{"".join(rows)}</ol>{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')
 
     async def send_map(div, day):
         pts = [dict(lat=s["lat"], lon=s["lon"], label=f'{s["time"]} {s["text"]}', place=s["place"])
@@ -261,8 +288,12 @@ def server(input, output, session):
             bc = city_by_date()[td]
             spent = sum(to_eur(e) for e in tstate("expenses") if e["date"] == td)
             out.append(meter(f"Today in {bc}", spent, daily_target(bc)))
+        tmr = (date.fromisoformat(td) + timedelta(days=1)).isoformat()
+        for x in transit_for(tmr):
+            if x["level"] in ("flight", "warn"):
+                out.insert(0, warn_html(x, "Tomorrow "))
         if day:
-            out.append(stop_list(day))
+            out.append(stop_list(day, today_view=(day["date"] == td)))
         await send_map("map_today", day)
         # deadlines within 7 days
         done = tstate("checks")
@@ -394,6 +425,33 @@ def server(input, output, session):
              f'<div><b>€{tot / ndays:.0f}</b><span>avg/day</span></div><div><b>€{tot:.0f}</b><span>total ≈</span></div>'
              f'<div><b>€{cash:.0f}</b><span>cash</span></div></div>')
         h += '<div class="cats">' + " · ".join(f"{k} €{v:.0f}" for k, v in sorted(bycat.items(), key=lambda x: -x[1])) + "</div>"
+
+        # ---- daily spend chart (trip days up to today, or every day that has spend)
+        cbd0 = city_by_date()
+        by_day = {}
+        for e in ex:
+            by_day[e["date"]] = by_day.get(e["date"], 0) + to_eur(e)
+        days_shown = [k for k in cbd0 if k <= td][-21:] or sorted(by_day)[-21:]
+        if days_shown:
+            vals = [by_day.get(k, 0) for k in days_shown]
+            top = max(max(vals), tgt) * 1.15 or 1
+            W, H, n = 340, 120, len(days_shown)
+            bw = W / n
+            bars = []
+            for i, (k, v) in enumerate(zip(days_shown, vals)):
+                hgt = v / top * (H - 18)
+                col = CITY_COL.get(cbd0.get(k), "#888")
+                cls = "over" if v > daily_target(cbd0.get(k, "")) else ""
+                x = i * bw + bw * 0.15
+                bars.append(f'<rect class="bar {cls}" x="{x:.1f}" y="{H - 14 - hgt:.1f}" width="{bw * 0.7:.1f}" height="{max(hgt, 1):.1f}" '
+                            f'fill="{col}" rx="2"><title>{fmt_day(k)}: €{v:.0f}</title></rect>')
+                if n <= 12 or i % 3 == 0:
+                    bars.append(f'<text x="{x + bw * 0.35:.1f}" y="{H - 2}" class="bl">{date.fromisoformat(k).day}</text>')
+            ty = H - 14 - tgt / top * (H - 18)
+            h += (f'<h5 class="mt-3">Daily spend</h5><svg class="spchart" viewBox="0 0 {W} {H}" role="img" aria-label="Daily spend chart">'
+                  f'{"".join(bars)}<line x1="0" x2="{W}" y1="{ty:.1f}" y2="{ty:.1f}" class="tline"/>'
+                  f'<text x="2" y="{ty - 3:.1f}" class="tl">€{tgt}/day</text></svg>'
+                  '<div class="ms">Bars are coloured by city; a red outline means that day went over target.</div>')
 
         # ---- budget bars
         cbd = city_by_date()
