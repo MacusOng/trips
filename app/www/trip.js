@@ -360,6 +360,13 @@
   setInterval(nextUp, 30000);
   $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(nextUp, 30); });
 
+  // packing: remember which sections are open across re-renders
+  const packOpen = {};
+  document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("psec")) packOpen[e.target.id] = e.target.open; }, true);
+  $(document).on("shiny:value", e => {
+    if (e.name === "packing") setTimeout(() => { for (const [id, o] of Object.entries(packOpen)) { const d = document.getElementById(id); if (d) d.open = o; } }, 0);
+  });
+
   // date strip: keep the picked day in view; swipe the day's plan to move a day
   $(document).on("shiny:value", e => {
     if (e.name === "day_picker") setTimeout(() => {

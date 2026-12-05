@@ -2,6 +2,7 @@
 Trip data ships encrypted (AES-GCM); it is decrypted on the phone with your passphrase.
 Ticks, expenses and the colour theme live in the phone's local storage."""
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 from html import escape as esc
@@ -47,6 +48,9 @@ app_ui = ui.page_fluid(
                  ui.output_ui("day_picker"), ui.output_ui("day_view"), ui.div(id="map_days", class_="map"), value="days"),
     ui.nav_panel("🎫 Book", ui.output_ui("bookings"), value="book"),
     ui.nav_panel("☑ To-do", ui.output_ui("checklist"), value="todo"),
+    ui.nav_panel("🎒 Pack",
+                 ui.input_switch("hide_packed", "Hide packed items", False),
+                 ui.output_ui("packing"), value="pack"),
     ui.nav_panel("€ Spend",
                  ui.div(
                      ui.HTML('<div class="scan"><label class="btn btn-outline-secondary w-100">📷 Scan receipt'
@@ -490,6 +494,56 @@ def server(input, output, session):
               '<div class="ms">Opens an email to yourself — tap Send. The nightly sync adds them to your tracker sheet.</div></div>')
         h += f'<table class="table table-sm mt-3"><tbody>{rows}</tbody></table>'
         h += '<p class="small muted">Rates are rough (set in the trip file). Saved on this phone only — export CSV to log it in the tracker.</p>'
+        return ui.HTML(h)
+
+    # ---------- Pack
+    def md_lite(t):
+        h = esc(t)
+        h = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", h)
+        h = re.sub(r"(?<![\w*])\*(?!\s)(.+?)\*", r"<i>\1</i>", h)
+        h = h.replace("`NEW`", '<span class="newtag">NEW</span>')
+        h = h.replace("!!!", '<span class="urgtag">!!!</span>')
+        return h
+
+    @render.ui
+    def packing():
+        t = trip()
+        if not t or not t.get("packing"):
+            return ""
+        done = tstate("pack")
+        hide = bool(getin("hide_packed"))
+        td = today_str()
+        total = sum(len(g["items"]) for sec in t["packing"] for g in sec["groups"])
+        got = sum(1 for sec in t["packing"] for g in sec["groups"] for it in g["items"] if done.get(it["id"]))
+        pct = got / total * 100 if total else 0
+        h = (f'<div class="mt"><div class="ml"><b>Packed {got} of {total}</b><span>{pct:.0f}%</span></div>'
+             f'<div class="meter ok"><i style="width:{pct:.1f}%"></i></div></div>')
+        palette = ["#7AA2F7", "#E0A43C", "#4FC08D", "#B48EF0", "#4FC0C0", "#F06B6B", "#D9A0C8"]
+        for n, sec in enumerate(t["packing"]):
+            items = [it for g in sec["groups"] for it in g["items"]]
+            sec_done = sum(1 for it in items if done.get(it["id"]))
+            current = sec["start"] and sec["start"] <= td <= sec["end"]
+            pretrip = td < t["start"] and (sec["title"].startswith("Gaps") or sec["title"].startswith("Leg 0"))
+            is_open = (current or pretrip) and sec_done < len(items)
+            col = palette[n % len(palette)]
+            body = ""
+            for g in sec["groups"]:
+                rows = ""
+                for it in g["items"]:
+                    on = done.get(it["id"], False)
+                    if hide and on:
+                        continue
+                    rows += (f'<label class="ck pk" style="--f:{col}"><input type="checkbox" {"checked" if on else ""} '
+                             f'onchange="TripApp.toggle(\'pack\',\'{it["id"]}\',this.checked)"><span>{md_lite(it["text"])}</span></label>')
+                notes = "".join(f'<div class="pnote">{md_lite(x)}</div>' for x in g["notes"])
+                if rows or notes:
+                    body += (f'<div class="psub">{md_lite(g["sub"])}</div>' if g["sub"] else "") + notes + rows
+            if not body:
+                body = '<div class="pnote">All packed ✓</div>'
+            badge = "✓" if sec_done == len(items) and items else f"{sec_done}/{len(items)}"
+            now = ' <span class="nowtag">NOW</span>' if current else ""
+            h += (f'<details class="psec" id="psec{n}" style="--c:{col}" {"open" if is_open else ""}>'
+                  f'<summary><span>{md_lite(sec["title"])}{now}</span><b>{badge}</b></summary>{body}</details>')
         return ui.HTML(h)
 
     # ---------- Say (phrase cards — kept separate from the trip data)
