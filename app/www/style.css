@@ -237,3 +237,4 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .gst { font-size: .72rem; font-weight: 700; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); padding: 2px 8px; }
 .gdel { text-decoration: none; color: var(--muted); }
 .nav-underline .nav-link[data-value="journal"].active { box-shadow: inset 0 -3px 0 #F0B48E; }
+.sync { text-align: left; max-width: 520px; margin: 0 auto 12px; }

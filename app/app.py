@@ -97,7 +97,14 @@ app_ui = ui.page_fluid(
             ui.p("", id="unlock_msg", class_="text-danger mt-2"),
             ui.p("Open it once on Wi-Fi — after that it works with no signal.", class_="small muted mt-3"),
             class_="lockbox"),
-        ui.div(ui.tags.button("Lock & forget passphrase", class_="btn btn-sm btn-outline-secondary",
+        ui.div(ui.HTML('<div class="sync card p-3 mb-3"><div class="ml"><b>☁ Backup to GitHub</b><span id="gh_status">not connected</span></div>'
+                       '<div class="ms">Saves expenses, journal, souvenirs, ticks and photos to your private repo whenever you have signal.</div>'
+                       '<div class="d-flex gap-2 mt-2 flex-wrap">'
+                       '<button type="button" class="btn btn-sm btn-primary" onclick="TripApp.ghConnect()">Connect / change key</button>'
+                       '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.ghSync(true)">Sync now</button>'
+                       '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.ghRestore()">Restore</button>'
+                       '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.ghForget()">Remove key</button></div></div>'),
+               ui.tags.button("Lock & forget passphrase", class_="btn btn-sm btn-outline-secondary",
                               onclick="TripApp.lock()"),
                ui.tags.button("Export spend CSV", class_="btn btn-sm btn-outline-secondary ms-2",
                               onclick="TripApp.exportCSV()"),
@@ -125,6 +132,7 @@ def server(input, output, session):
         if t:
             await session.send_custom_message("tid", t["id"])
             await session.send_custom_message("logmail", t.get("log_email", ""))
+            await session.send_custom_message("ghrepo", t.get("gh_repo", ""))
 
     @reactive.calc
     def trips():

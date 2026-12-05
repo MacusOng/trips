@@ -9,7 +9,11 @@
     del(k) { try { localStorage.removeItem(k); } catch (e) {} },
   };
   function state() { try { return JSON.parse(ls.get(STATE_KEY)) || {}; } catch (e) { return {}; } }
-  function save(s) { ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" }); }
+  let syncTimer = null;
+  function save(s) {
+    ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" });
+    clearTimeout(syncTimer); syncTimer = setTimeout(() => window.TripApp && window.TripApp.ghSync(false), 8000);
+  }
 
   async function decryptOne(pass, e) {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
@@ -52,7 +56,7 @@
   applyTheme(ls.get(THEME_KEY));
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme(ls.get(THEME_KEY));
-    const off = () => document.body.classList.toggle("offline", !navigator.onLine);
+    const off = () => { document.body.classList.toggle("offline", !navigator.onLine); if (navigator.onLine && window.TripApp) setTimeout(() => window.TripApp.ghSync(false), 2000); };
     window.addEventListener("online", off); window.addEventListener("offline", off); off();
   });
 
@@ -178,7 +182,129 @@
   const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
   const escH = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+  // ---------- GitHub backup (private repo; key stays on this phone)
+  const GH_KEY = "tripapp_gh", GH_SHA = "tripapp_gh_sha", GH_UP = "tripapp_gh_photos", GH_AT = "tripapp_gh_at";
+  let ghBusy = false;
+  const b64u = str => { const bytes = new TextEncoder().encode(str); let bin = ""; bytes.forEach(b => bin += String.fromCharCode(b)); return btoa(bin); };
+  const unb64u = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, "")), c => c.charCodeAt(0)));
+  const blobB64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(",")[1]); f.readAsDataURL(b); });
+  function ghStatus(msg) {
+    const el = document.getElementById("gh_status"); if (!el) return;
+    if (msg) { el.textContent = msg; return; }
+    const at = ls.get(GH_AT);
+    el.textContent = !ls.get(GH_KEY) ? "not connected" : at ? "synced " + new Date(+at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "connected";
+  }
+  async function gh(method, path, body) {
+    const r = await fetch(`https://api.github.com/repos/${window.__ghrepo}/contents/${path}`, {
+      method, cache: "no-store",
+      headers: { Authorization: "Bearer " + ls.get(GH_KEY), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 404 && method === "GET") return null;
+    if (!r.ok) throw new Error(r.status + " " + ((await r.json().catch(() => ({}))).message || ""));
+    return r.json();
+  }
+  // merge this phone's data with the backup: nothing is lost, deletions stick, newer journal text wins
+  function mergeInto(s, tid, p) {
+    const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
+    const pd = p.deleted || { expenses: [], gifts: [] };
+    del.expenses = [...new Set([...del.expenses, ...(pd.expenses || [])])]; del.gifts = [...new Set([...del.gifts, ...(pd.gifts || [])])];
+    const byId = (loc, rem, dead) => {
+      const m = new Map(); for (const x of rem || []) if (x.id) m.set(x.id, x);
+      const out = []; const seen = new Set();
+      for (const x of loc || []) { if (x.id && dead.includes(x.id)) continue; out.push(x); if (x.id) seen.add(x.id); }
+      for (const [id, x] of m) if (!seen.has(id) && !dead.includes(id)) out.push(x);
+      return out.sort((a, b) => (a.date + (a.at || "")).localeCompare(b.date + (b.at || "")));
+    };
+    s.expenses = s.expenses || {}; s.expenses[tid] = byId(s.expenses[tid], p.expenses, del.expenses);
+    s.gifts = s.gifts || {}; s.gifts[tid] = byId(s.gifts[tid], p.gifts, del.gifts);
+    s.journal = s.journal || {}; const lj = s.journal[tid] = s.journal[tid] || {};
+    for (const [d, e] of Object.entries(p.journal || {})) {
+      const mine = lj[d];
+      if (!mine || (e.at || "") > (mine.at || "")) lj[d] = { ...e, photos: [...new Set([...(e.photos || []), ...((mine && mine.photos) || [])])] };
+    }
+    for (const k of ["checks", "stops", "pack"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
+    for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
+    return s;
+  }
+  function photoIds(s) {
+    const ids = new Set();
+    for (const t of Object.values(s.expenses || {})) for (const e of t) if (e.rid) ids.add(e.rid);
+    for (const t of Object.values(s.gifts || {})) for (const g of t) if (g.rid) ids.add(g.rid);
+    for (const t of Object.values(s.journal || {})) for (const e of Object.values(t)) for (const r of e.photos || []) ids.add(r);
+    return [...ids];
+  }
+
   window.TripApp = {
+    ghConnect() {
+      const k = prompt("Paste your GitHub key (starts with github_pat_). It is kept only on this phone.");
+      if (!k) return;
+      if (!/^github_pat_|^ghp_/.test(k.trim())) { alert("That doesn't look like a GitHub key."); return; }
+      ls.set(GH_KEY, k.trim()); ls.del(GH_SHA); ghStatus("connected — syncing…"); this.ghSync(true);
+    },
+    ghForget() { if (confirm("Remove the GitHub key from this phone? (Your backup on GitHub stays.)")) { ls.del(GH_KEY); ls.del(GH_SHA); ghStatus(); } },
+    async ghSync(loud) {
+      if (ghBusy || !ls.get(GH_KEY) || !window.__ghrepo || !window.__tid || !navigator.onLine) return;
+      ghBusy = true; ghStatus("syncing…");
+      try {
+        const tid = window.__tid, base = `${tid}`;
+        // 1) pull + merge, so a fresh phone never overwrites the backup
+        const cur = await gh("GET", `${base}/state.json`);
+        let s = state();
+        if (cur) {
+          s = mergeInto(s, tid, JSON.parse(unb64u(cur.content)));
+          ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" });
+        }
+        // 2) photos: upload ours, download any we lack
+        const done = new Set(JSON.parse(ls.get(GH_UP) || "[]"));
+        for (const rid of photoIds(s)) {
+          if (done.has(rid)) continue;
+          const path = `${base}/photos/${rid}.jpg`;
+          const b = await idbDo("readonly", st => st.get(rid));
+          if (b) {
+            const old = await gh("GET", path);
+            if (!old) await gh("PUT", path, { message: `photo ${rid}`, content: await blobB64(b) });
+          } else {
+            const f = await gh("GET", path); if (!f) continue;
+            const bytes = Uint8Array.from(atob(f.content.replace(/\n/g, "")), c => c.charCodeAt(0));
+            await idbDo("readwrite", st => st.put(new Blob([bytes], { type: "image/jpeg" }), rid));
+          }
+          done.add(rid); ls.set(GH_UP, JSON.stringify([...done]));
+        }
+        // 3) push the merged state
+        const payload = { saved_at: new Date().toISOString(), trip: tid,
+          expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
+          checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
+          habits: (s.habits || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [] } };
+        const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
+        ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
+      } catch (e) {
+        console.error("GitHub sync failed", e);
+        ghStatus(String(e.message).startsWith("401") ? "key rejected — reconnect" : String(e.message).startsWith("404") ? "repo not found — check key access" : "sync failed — will retry");
+        if (loud) alert("GitHub sync failed: " + e.message);
+      } finally { ghBusy = false; }
+    },
+    async ghRestore() {
+      if (!ls.get(GH_KEY)) { alert("Connect your GitHub key first."); return; }
+      if (!confirm("Restore from GitHub? This replaces this phone's expenses, journal, souvenirs and ticks with the backup. (Normal syncing already merges both ways — use this only to undo changes on this phone.)")) return;
+      try {
+        ghStatus("restoring…");
+        const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
+        if (!cur) { alert("No backup found yet."); ghStatus(); return; }
+        const p = JSON.parse(unb64u(cur.content)), s = state();
+        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "deleted"]) { s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        const ids = photoIds(s), up = [];
+        for (const rid of ids) {
+          const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
+          const f = await gh("GET", `${tid}/photos/${rid}.jpg`); if (!f) continue;
+          const bytes = Uint8Array.from(atob(f.content.replace(/\n/g, "")), c => c.charCodeAt(0));
+          await idbDo("readwrite", st => st.put(new Blob([bytes], { type: "image/jpeg" }), rid)); up.push(rid);
+        }
+        ls.set(GH_UP, JSON.stringify(up)); ls.set(GH_SHA, cur.sha);
+        ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" });
+        ghStatus(); alert("Restored ✓");
+      } catch (e) { ghStatus("restore failed"); alert("Restore failed: " + e.message); }
+    },
     pickMood(btn, m) {
       const box = btn.parentElement; box.dataset.mood = box.dataset.mood === m ? "" : m;
       box.querySelectorAll(".mood").forEach(b => b.classList.toggle("on", b.textContent === box.dataset.mood));
@@ -236,7 +362,9 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     giftStatus(i, st) { const s = state(), g = s.gifts[window.__tid][i]; if (g) { g.status = st; save(s); } },
     delGift(i) {
       if (!confirm("Delete this souvenir? (Any expense it logged stays in Spend.)")) return;
-      const s = state(); s.gifts[window.__tid].splice(i, 1); save(s);
+      const s = state(), tid = window.__tid, gone = s.gifts[tid].splice(i, 1)[0];
+      if (gone && gone.id) { s.deleted = s.deleted || {}; s.deleted[tid] = s.deleted[tid] || { expenses: [], gifts: [] }; s.deleted[tid].gifts.push(gone.id); }
+      save(s);
     },
     fromText() {
       const t = (document.getElementById("alert_txt").value || "").trim(), msg = document.getElementById("paste_msg");
@@ -305,7 +433,9 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     },
     delExpense(i) {
       if (!confirm("Delete this expense?")) return;
-      const s = state(), tid = window.__tid, gone = (s.expenses[tid] || []).splice(i, 1)[0]; save(s);
+      const s = state(), tid = window.__tid, gone = (s.expenses[tid] || []).splice(i, 1)[0];
+      if (gone && gone.id) { s.deleted = s.deleted || {}; s.deleted[tid] = s.deleted[tid] || { expenses: [], gifts: [] }; s.deleted[tid].expenses.push(gone.id); }
+      save(s);
       if (gone && gone.rid) idbDo("readwrite", st => st.delete(gone.rid));
     },
     exportCSV() {
@@ -416,6 +546,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     Shiny.addCustomMessageHandler("city", c => { window.__city = c; });
     Shiny.addCustomMessageHandler("tid", t => { window.__tid = t; });
     Shiny.addCustomMessageHandler("logmail", m => { window.__logmail = m; });
+    Shiny.addCustomMessageHandler("ghrepo", r => { window.__ghrepo = r; ghStatus(); setTimeout(() => window.TripApp.ghSync(false), 1500); });
     Shiny.addCustomMessageHandler("add_expense", e => {
       const s = state(), tid = window.__tid;
       e.id = e.id || ("e" + Date.now().toString(36)); e.at = new Date().toISOString().slice(11, 16);
