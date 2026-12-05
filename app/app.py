@@ -70,6 +70,9 @@ app_ui = ui.page_fluid(
                             ui.column(6, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
                      class_="card p-3 mb-3"),
                  ui.output_ui("spend"), value="spend"),
+    ui.nav_panel("📓 Journal",
+                 ui.input_radio_buttons("jmode", None, {"journal": "📓 Journal", "gifts": "🎁 Souvenirs"}, selected="journal", inline=True),
+                 ui.output_ui("journal"), value="journal"),
     ui.nav_panel("🗣 Say",
                  ui.input_radio_buttons("lang", None, {k: v["label"] for k, v in PHRASES.items()}, selected="de", inline=True),
                  ui.output_ui("phrases"), value="say"),
@@ -582,6 +585,95 @@ def server(input, output, session):
             now = ' <span class="nowtag">NOW</span>' if current else ""
             h += (f'<details class="psec" id="psec{n}" style="--c:{col}" {"open" if is_open else ""}>'
                   f'<summary><span>{md_lite(sec["title"])}{now}</span><b>{badge}</b></summary>{body}</details>')
+        return ui.HTML(h)
+
+    # ---------- Journal + souvenirs (kept on the phone; photos in IndexedDB)
+    MOODS = ["🤩", "😀", "🙂", "😐", "😴", "🥶", "😩"]
+
+    @render.ui
+    def journal():
+        t = trip()
+        if not t:
+            return ""
+        mode = getin("jmode") or "journal"
+        td = today_str()
+        cbd = city_by_date()
+        if mode == "journal":
+            entries = tstate("journal") or {}
+            jd = getin("jdate") or (td if t["start"] <= td <= t["end"] else td)
+            cur = entries.get(jd, {})
+            city = cbd.get(jd, "Before trip" if jd < t["start"] else "")
+            moods = "".join(f'<button type="button" class="mood{" on" if cur.get("mood") == m else ""}" '
+                            f'onclick="TripApp.pickMood(this,\'{m}\')">{m}</button>' for m in MOODS)
+            thumbs = "".join(f'<span class="jth" data-rid="{esc(r)}"><img alt=""><a href="#" onclick="TripApp.dropPhoto(\'{jd}\',\'{esc(r)}\');return false">✕</a></span>'
+                             for r in cur.get("photos", []))
+            h = (f'<div class="card p-3 mb-3 jed"><div class="ml"><b>{fmt_day(jd)}</b><span>{esc(city)}</span></div>'
+                 f'<input type="date" id="jdate_pick" class="form-control form-control-sm mt-2" value="{jd}" '
+                 f'onchange="Shiny.setInputValue(\'jdate\', this.value)">'
+                 f'<div class="moods mt-2" data-mood="{esc(cur.get("mood", ""))}">{moods}</div>'
+                 f'<textarea id="jtext" class="form-control mt-2" rows="4" placeholder="What happened today? A highlight, a taste, a moment…">{esc(cur.get("text", ""))}</textarea>'
+                 f'<div class="jthumbs mt-2">{thumbs}</div>'
+                 f'<div class="d-flex gap-2 mt-2"><label class="btn btn-outline-secondary flex-fill">📷 Add photos'
+                 f'<input type="file" accept="image/*" multiple hidden onchange="TripApp.addPhotos(this,\'{jd}\')"></label>'
+                 f'<button type="button" class="btn btn-primary flex-fill" onclick="TripApp.saveJournal(\'{jd}\')">Save entry</button></div>'
+                 f'<div id="jmsg" class="ms"></div></div>')
+            past = sorted(entries.items(), reverse=True)
+            if past:
+                h += '<h5>Your entries</h5>'
+                for d, e in past:
+                    if not (e.get("text") or e.get("photos")):
+                        continue
+                    ph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""></span>' for r in e.get("photos", [])[:6])
+                    txt = esc(e.get("text", "")).replace("\n", "<br>")
+                    h += (f'<div class="jent" style="--c:{CITY_COL.get(cbd.get(d, ""), "#888")}" onclick="Shiny.setInputValue(\'jdate\',\'{d}\')">'
+                          f'<div class="ml"><b>{e.get("mood", "")} {fmt_day(d)}</b><span>{esc(cbd.get(d, ""))}</span></div>'
+                          f'<div class="jtx">{txt}</div><div class="jthumbs">{ph}</div></div>')
+                h += ('<button type="button" class="btn btn-outline-secondary w-100 mt-2" onclick="TripApp.exportJournal()">'
+                      '⬇ Export journal (one page with photos)</button>')
+            return ui.HTML(h)
+
+        # ---- souvenirs & gifts
+        gifts = tstate("gifts") or []
+        people = t.get("gift_people", ["Me"]) + ["Other"]
+        bags = t.get("bags", ["Backpack"])
+        city = cbd.get(td, "")
+        popt = "".join(f'<option>{esc(p)}</option>' for p in people)
+        bopt = "".join(f'<option>{esc(b)}</option>' for b in bags)
+        copt = "".join(f'<option{" selected" if c == {"Reykjavík": "ISK", "Penang": "MYR", "Vancouver": "CAD"}.get(city, "EUR") else ""}>{c}</option>'
+                       for c in ["EUR", "ISK", "CAD", "USD", "MYR"])
+        h = (f'<div class="card p-3 mb-3 gform">'
+             f'<input id="g_what" class="form-control" placeholder="What is it? (e.g. Glühwein mug, Gendarmenmarkt)">'
+             f'<div class="row g-2 mt-1"><div class="col-6"><label class="small muted">For</label><select id="g_for" class="form-select">{popt}</select></div>'
+             f'<div class="col-6"><label class="small muted">Packed in</label><select id="g_bag" class="form-select">{bopt}</select></div></div>'
+             f'<div class="row g-2 mt-1"><div class="col-6"><label class="small muted">Price</label><input id="g_amt" type="number" step="0.5" min="0" class="form-control"></div>'
+             f'<div class="col-6"><label class="small muted">Cur</label><select id="g_cur" class="form-select">{copt}</select></div></div>'
+             f'<label class="small mt-2 d-block"><input type="checkbox" id="g_log" checked> Also log as a Souvenir expense (cash)</label>'
+             f'<label class="btn btn-sm btn-outline-secondary mt-2">📷 Photo<input type="file" id="g_photo" accept="image/*" capture="environment" hidden onchange="TripApp.giftPhoto(this)"></label>'
+             f'<span id="g_pmsg" class="small muted ms-2"></span>'
+             f'<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.addGift(\'{esc(city)}\')">Add souvenir</button></div>')
+        if gifts:
+            per, perbag = {}, {}
+            for g in gifts:
+                per.setdefault(g["for"], []).append(g)
+                perbag[g["bag"]] = perbag.get(g["bag"], 0) + 1
+            tot = sum(to_eur(dict(amt=g.get("amt") or 0, cur=g["cur"])) for g in gifts)
+            h += (f'<div class="kpis"><div><b>{len(gifts)}</b><span>items</span></div><div><b>€{tot:.0f}</b><span>spent ≈</span></div>'
+                  f'<div><b>{sum(1 for g in gifts if g["status"] == "Given")}</b><span>given</span></div>'
+                  f'<div><b>{perbag.get("Not packed yet", 0)}</b><span>unpacked</span></div></div>')
+            h += '<div class="cats">' + " · ".join(f"{esc(b)}: {n}" for b, n in perbag.items()) + "</div>"
+            nxt = {"Bought": "Packed", "Packed": "Given", "Given": "Bought"}
+            for person, items in per.items():
+                sub = sum(to_eur(dict(amt=g.get("amt") or 0, cur=g["cur"])) for g in items)
+                h += f'<h5 class="mt-3">{esc(person)} <span class="muted small">· {len(items)} · €{sub:.0f}</span></h5>'
+                for g in items:
+                    i = gifts.index(g)
+                    ph = f'<span class="jth sm" data-rid="{esc(g["rid"])}"><img alt=""></span>' if g.get("rid") else ""
+                    h += (f'<div class="gift st-{g["status"].lower()}">{ph}<div class="gtx"><b>{esc(g["what"])}</b>'
+                          f'<div class="ms">{esc(g.get("city", ""))} · {g.get("amt") or 0:g} {g["cur"]} · 🧳 {esc(g["bag"])}</div></div>'
+                          f'<button type="button" class="gst" onclick="TripApp.giftStatus({i},\'{nxt[g["status"]]}\')">{g["status"]}</button>'
+                          f'<a href="#" class="gdel" onclick="TripApp.delGift({i});return false">✕</a></div>')
+        else:
+            h += '<p class="muted">No souvenirs yet. Add the first one above.</p>'
         return ui.HTML(h)
 
     # ---------- Say (phrase cards — kept separate from the trip data)

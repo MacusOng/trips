@@ -216,3 +216,24 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .nav-underline .nav-link[data-value="pack"].active { box-shadow: inset 0 -3px 0 #D9A0C8; }
 .nav-underline .nav-link { padding: 8px 2px; font-size: .7rem; }
 .nav-underline { overflow-x: auto; scrollbar-width: none; } .nav-underline::-webkit-scrollbar { display: none; }
+
+/* journal */
+.moods { display: flex; gap: 4px; flex-wrap: wrap; }
+.mood { font-size: 1.4rem; background: transparent; border: 2px solid transparent; border-radius: 8px; padding: 0 4px; line-height: 1.4; }
+.mood.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.jthumbs { display: flex; gap: 6px; flex-wrap: wrap; }
+.jth { position: relative; display: inline-block; }
+.jth img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: var(--line); }
+.jth.sm img { width: 52px; height: 52px; }
+.jth a { position: absolute; top: -6px; right: -6px; background: var(--over); color: #fff; border-radius: 50%; width: 20px; height: 20px;
+  font-size: .7rem; text-align: center; line-height: 20px; text-decoration: none; }
+.jent { background: var(--card); border-radius: 10px; padding: 8px 12px; margin: 8px 0; border-left: 5px solid var(--c); box-shadow: var(--shadow); cursor: pointer; }
+.jtx { font-size: .92rem; margin: 4px 0; }
+/* souvenirs */
+.gift { display: flex; gap: 10px; align-items: center; background: var(--card); border-radius: 8px; padding: 8px 10px; margin: 6px 0;
+  border-left: 5px solid var(--warn); }
+.gift.st-packed { border-left-color: var(--link); } .gift.st-given { border-left-color: var(--ok); opacity: .7; }
+.gtx { flex: 1; min-width: 0; }
+.gst { font-size: .72rem; font-weight: 700; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); padding: 2px 8px; }
+.gdel { text-decoration: none; color: var(--muted); }
+.nav-underline .nav-link[data-value="journal"].active { box-shadow: inset 0 -3px 0 #F0B48E; }

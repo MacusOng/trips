@@ -149,7 +149,95 @@
     return { amt: v, cur, merchant: m ? m[1].trim() : "", cat, card: /3604|5033|card|karte|kort|visa|mastercard|apple pay|google pay/i.test(t) };
   }
 
+  // ---------- journal + souvenirs helpers
+  let giftRid = "";
+  async function savePhoto(file, max) {
+    const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const c = shrink(img, max || 1280, false), blob = await new Promise(r => c.toBlob(r, "image/jpeg", .7));
+    const rid = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await idbDo("readwrite", st => st.put(blob, rid)); return rid;
+  }
+  function jEntry(s, d) { const tid = window.__tid; s.journal = s.journal || {}; s.journal[tid] = s.journal[tid] || {}; return (s.journal[tid][d] = s.journal[tid][d] || { photos: [] }); }
+  function grabEditor(e) {
+    const tx = document.getElementById("jtext"), md = document.querySelector(".moods");
+    if (tx) e.text = tx.value; if (md && md.dataset.mood) e.mood = md.dataset.mood; e.at = new Date().toISOString();
+  }
+  async function fillThumbs() {
+    for (const el of document.querySelectorAll(".jth[data-rid]")) {
+      const img = el.querySelector("img"); if (!img || img.src) continue;
+      try { const b = await idbDo("readonly", st => st.get(el.dataset.rid)); if (b) img.src = URL.createObjectURL(b); } catch (e) {}
+      img.onclick = ev => { ev.stopPropagation(); window.TripApp.showReceipt(el.dataset.rid); };
+    }
+  }
+  $(document).on("shiny:value", e => { if (e.name === "journal" || e.name === "spend") setTimeout(fillThumbs, 30); });
+  function pushExpense(e) {
+    const s = state(), tid = window.__tid;
+    e.id = e.id || ("e" + Date.now().toString(36)); e.at = new Date().toISOString().slice(11, 16);
+    s.expenses = s.expenses || {}; s.expenses[tid] = s.expenses[tid] || []; s.expenses[tid].push(e); return s;
+  }
+  const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+  const escH = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
   window.TripApp = {
+    pickMood(btn, m) {
+      const box = btn.parentElement; box.dataset.mood = box.dataset.mood === m ? "" : m;
+      box.querySelectorAll(".mood").forEach(b => b.classList.toggle("on", b.textContent === box.dataset.mood));
+    },
+    saveJournal(d) {
+      const s = state(), e = jEntry(s, d); grabEditor(e); save(s);
+      const m = document.getElementById("jmsg"); if (m) m.textContent = "Saved ✓";
+    },
+    async addPhotos(input, d) {
+      const files = [...(input.files || [])]; input.value = ""; if (!files.length) return;
+      const m = document.getElementById("jmsg"); if (m) m.textContent = `Saving ${files.length} photo${files.length > 1 ? "s" : ""}…`;
+      const rids = []; for (const f of files) rids.push(await savePhoto(f, 1280));
+      const s = state(), e = jEntry(s, d); grabEditor(e); e.photos = (e.photos || []).concat(rids); save(s);
+    },
+    dropPhoto(d, rid) {
+      if (!confirm("Remove this photo from the entry?")) return;
+      const s = state(), e = jEntry(s, d); grabEditor(e); e.photos = (e.photos || []).filter(x => x !== rid); save(s);
+      idbDo("readwrite", st => st.delete(rid));
+    },
+    async exportJournal() {
+      const s = state(), tid = window.__tid, all = ((s.journal || {})[tid]) || {};
+      const days = Object.keys(all).sort();
+      let body = "";
+      for (const d of days) {
+        const e = all[d]; if (!(e.text || (e.photos || []).length)) continue;
+        let imgs = "";
+        for (const r of e.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) imgs += `<img src="${await blobToData(b)}">`; } catch (x) {} }
+        const nice = new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2><p>${escH(e.text || "").replace(/\n/g, "<br>")}</p><div class="g">${imgs}</div></section>`;
+      }
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Winter trip journal</title>
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:16px;line-height:1.5;color:#222}h1{margin-bottom:0}section{border-top:1px solid #ddd;padding:12px 0}
+h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.g img{width:100%;border-radius:8px}</style></head>
+<body><h1>Winter 2026–27 journal</h1><p>Reykjavík · Amsterdam · Berlin · Penang</p>${body}</body></html>`;
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      a.download = "Trip_Journal_Winter_2026-27.html"; document.body.appendChild(a); a.click(); a.remove();
+    },
+    async giftPhoto(input) {
+      const f = input.files && input.files[0]; input.value = ""; if (!f) return;
+      giftRid = await savePhoto(f, 900); const m = document.getElementById("g_pmsg"); if (m) m.textContent = "Photo ready ✓";
+    },
+    addGift(city) {
+      const v = id => (document.getElementById(id) || {}).value;
+      const what = (v("g_what") || "").trim(); if (!what) { alert("What is it?"); return; }
+      const amt = parseFloat(v("g_amt")) || 0, cur = v("g_cur"), who = v("g_for"), bag = v("g_bag");
+      const d = new Date(), today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      let s = state(); const tid = window.__tid;
+      if (document.getElementById("g_log").checked && amt > 0) {
+        s = pushExpense({ date: today, amt, cur, cat: "Souvenir", note: `${what} (for ${who})`, pay: "Cash", rid: giftRid || "" });
+      }
+      s.gifts = s.gifts || {}; s.gifts[tid] = s.gifts[tid] || [];
+      s.gifts[tid].push({ id: "g" + Date.now().toString(36), what, for: who, bag, amt, cur, city, date: today, status: bag === "Not packed yet" ? "Bought" : "Packed", rid: giftRid || "" });
+      giftRid = ""; save(s);
+    },
+    giftStatus(i, st) { const s = state(), g = s.gifts[window.__tid][i]; if (g) { g.status = st; save(s); } },
+    delGift(i) {
+      if (!confirm("Delete this souvenir? (Any expense it logged stays in Spend.)")) return;
+      const s = state(); s.gifts[window.__tid].splice(i, 1); save(s);
+    },
     fromText() {
       const t = (document.getElementById("alert_txt").value || "").trim(), msg = document.getElementById("paste_msg");
       if (!t) return;
