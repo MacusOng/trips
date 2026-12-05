@@ -147,3 +147,17 @@ details summary { color: var(--muted); }
 .paste summary { color: var(--link); cursor: pointer; }
 .paste textarea { margin-top: 6px; font-size: .88rem; }
 .sendbox { margin-top: 14px; }
+
+/* date strip */
+.daystrip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 8px; scroll-snap-type: x proximity;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; align-items: stretch; }
+.daystrip::-webkit-scrollbar { display: none; }
+.dgrp { writing-mode: vertical-rl; transform: rotate(180deg); font-size: .66rem; font-weight: 700; letter-spacing: .04em;
+  color: var(--c); border-left: 2px solid var(--c); padding: 2px 3px; margin-left: 4px; flex: 0 0 auto; text-transform: uppercase; }
+.dchip { flex: 0 0 auto; width: 50px; scroll-snap-align: center; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 8px; padding: 4px 0; line-height: 1.1; text-align: center; }
+.dchip span, .dchip i { display: block; font-size: .66rem; color: var(--muted); font-style: normal; }
+.dchip b { display: block; font-size: 1.15rem; }
+.dchip.on { background: var(--c); border-color: var(--c); color: #fff; }
+.dchip.on span, .dchip.on i { color: rgba(255,255,255,.85); }
+.dnav { display: flex; justify-content: space-between; align-items: center; font-size: .82rem; color: var(--muted); margin-bottom: 4px; }

@@ -199,6 +199,7 @@
       o.innerHTML = `<img src="${URL.createObjectURL(blob)}"><div>Tap to close</div>`; document.body.appendChild(o);
     },
     setTheme(t) { applyTheme(t); retile(); },
+    day(d) { if (d) Shiny.setInputValue("day", d, { priority: "event" }); },
     lang(code) { Shiny.setInputValue("goto_lang", code, { priority: "event" }); },
     unlock() {
       const p = document.getElementById("pass").value;
@@ -335,5 +336,21 @@
       if (e.rid) { pendingRid = ""; Shiny.setInputValue("rid", ""); const b = sBox(); if (b) b.classList.remove("on"); sMsg(""); }
     });
   });
+  // date strip: keep the picked day in view; swipe the day's plan to move a day
+  $(document).on("shiny:value", e => {
+    if (e.name === "day_picker") setTimeout(() => {
+      const strip = document.getElementById("daystrip"), on = strip && strip.querySelector(".dchip.on");
+      if (on) strip.scrollTo({ left: on.offsetLeft - strip.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
+    }, 30);
+  });
+  let sx = null, sy = null;
+  document.addEventListener("touchstart", e => { if (e.target.closest("#day_swipe")) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } else sx = null; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+    if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    const strip = document.getElementById("daystrip"); if (!strip) return;
+    window.TripApp.day(dx < 0 ? strip.dataset.next : strip.dataset.prev);
+  }, { passive: true });
   document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "pass") window.TripApp.unlock(); });
 })();

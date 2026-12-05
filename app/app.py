@@ -282,26 +282,56 @@ def server(input, output, session):
             for i, h in enumerate(t["habits"])))
         return ui.HTML("".join(out))
 
-    # ---------- Days
+    # ---------- Days (date strip instead of a long dropdown)
+    @reactive.calc
+    def sel_day():
+        t = trip()
+        if not t:
+            return None
+        dates = [d["date"] for d in t["days"]]
+        pick = getin("day")
+        if pick in dates:
+            return pick
+        td = today_str()
+        return td if td in dates else next((k for k in dates if k >= td), dates[0])
+
     @render.ui
     def day_picker():
         t = trip()
-        if not t:
+        sel = sel_day()
+        if not t or not sel:
             return ""
-        ch = {d["date"]: f'{fmt_day(d["date"])} · {d["title"]}' for d in t["days"]}
-        td = today_str()
-        sel = td if td in ch else next((k for k in ch if k >= td), list(ch)[0])
-        return ui.input_select("day", None, ch, selected=sel, width="100%")
+        out, last_city = [], None
+        for d in t["days"]:
+            c = d["city"]
+            if c != last_city:
+                out.append(f'<span class="dgrp" style="--c:{CITY_COL.get(c, "#555")}">{esc(c)}</span>')
+                last_city = c
+            dt = date.fromisoformat(d["date"])
+            on = " on" if d["date"] == sel else ""
+            out.append(f'<button type="button" class="dchip{on}" style="--c:{CITY_COL.get(c, "#555")}" '
+                       f'onclick="TripApp.day(\'{d["date"]}\')" title="{esc(d["title"])}">'
+                       f'<span>{dt.strftime("%a")}</span><b>{dt.day}</b><i>{dt.strftime("%b")}</i></button>')
+        dates = [d["date"] for d in t["days"]]
+        i = dates.index(sel)
+        prev_d = dates[i - 1] if i > 0 else ""
+        next_d = dates[i + 1] if i < len(dates) - 1 else ""
+        nav = (f'<div class="dnav"><button type="button" class="btn btn-sm btn-outline-secondary" {"disabled" if not prev_d else ""} '
+               f'onclick="TripApp.day(\'{prev_d}\')">‹ Prev</button>'
+               f'<span>Day {i + 1} of {len(dates)}</span>'
+               f'<button type="button" class="btn btn-sm btn-outline-secondary" {"disabled" if not next_d else ""} '
+               f'onclick="TripApp.day(\'{next_d}\')">Next ›</button></div>')
+        return ui.HTML(f'<div class="daystrip" id="daystrip" data-prev="{prev_d}" data-next="{next_d}">{"".join(out)}</div>{nav}')
 
     @render.ui
     async def day_view():
         t = trip()
-        sel = getin("day")
+        sel = sel_day()
         if not t or not sel:
             return ""
         day = next(d for d in t["days"] if d["date"] == sel)
         await send_map("map_days", day)
-        return ui.HTML(stop_list(day))
+        return ui.HTML(f'<div id="day_swipe">{stop_list(day)}</div>')
 
     # ---------- Bookings
     @render.ui
