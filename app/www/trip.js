@@ -92,7 +92,7 @@
 
   // ---------- receipts: photo -> on-device OCR (Tesseract, loaded on first use) -> prefill the form
   const CITY_CUR = { "Reykjavík": "ISK", "Amsterdam": "EUR", "Berlin": "EUR", "Potsdam": "EUR", "Vancouver": "CAD", "Penang": "MYR" };
-  const CAT_HINTS = [[/bónus|krónan|albert heijn|\bah\b|jumbo|lidl|aldi|rewe|edeka|netto|penny|kaufland|spar|bäcker|bakker|café|cafe|restaurant|imbiss|kebab|pizza|coffee|kaffi|glühwein|starbucks/i, "Food"],
+  const CAT_HINTS = [[/bónus|krónan|albert heijn|\bah\b|jumbo|lidl|aldi|rewe|edeka|netto|penny|kaufland|spar|bäcker|bakker|café|cafe|restaurant|imbiss|kebab|pizza|coffee|kaffi|glühwein|starbucks|burger|mcdonald|kfc|subway|tim hortons|wendy|domino|döner|falafel|snack|frites|bakery|bistro|grill|sushi|ramen|noodle|kopitiam|mamak/i, "Food"],
     [/\bns\b|gvb|bvg|\bdb\b|deutsche bahn|strætó|flybus|ov-?chip|ticket|fahrkarte|taxi|uber|bolt/i, "Transit"],
     [/museum|museu|eintritt|entree|admission|zoo|artis|palace|schloss|tour/i, "Entry"],
     [/souvenir|gift|jellycat|ampelmann|kadewe|book|buch|boek|penninn/i, "Souvenir"]];
