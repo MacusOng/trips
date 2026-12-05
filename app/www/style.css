@@ -215,3 +215,4 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .nowtag { font-size: .62rem; font-weight: 800; background: var(--ok); color: #000; border-radius: 4px; padding: 0 5px; margin-left: 4px; vertical-align: 2px; }
 .nav-underline .nav-link[data-value="pack"].active { box-shadow: inset 0 -3px 0 #D9A0C8; }
 .nav-underline .nav-link { padding: 8px 2px; font-size: .7rem; }
+.nav-underline { overflow-x: auto; scrollbar-width: none; } .nav-underline::-webkit-scrollbar { display: none; }

@@ -27,7 +27,7 @@ async function tripCacheFirst(req, name) {
 async function tripNetworkFirst(req) {
   const cache = await caches.open(tripCache("shell"));
   try {
-    const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 5000))]);
+    const res = await Promise.race([fetch(req, { cache: "no-cache" }), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 5000))]);
     if (res.ok) cache.put(req, res.clone());
     return res;
   } catch (e) {

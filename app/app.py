@@ -170,8 +170,28 @@ def server(input, output, session):
         return out
 
     def daily_target(city):
+        """€ per day for a city, or None where there is no budget (Vancouver, Penang)."""
         t = trip()
-        return t.get("city_daily_eur", {}).get(city, t["daily_target_eur"])
+        b = t.get("budgets", {}).get(city)
+        if not b:
+            return None
+        if "eur_day" in b:
+            return b["eur_day"]
+        ndays = sum(1 for c in city_by_date().values() if c == city) or 1
+        return b["cad_total"] * t["rates_to_eur"].get("CAD", 0.67) / ndays
+
+    def counts_for(city, e):
+        """Cash-only budgets (Amsterdam/Berlin €800 cash) count only cash."""
+        b = trip().get("budgets", {}).get(city) or {}
+        return e.get("pay") == "Cash" if b.get("cash_only") else True
+
+    def budget_label(city):
+        b = trip().get("budgets", {}).get(city) or {}
+        if b.get("cash_only"):
+            return f"cash · €{b['eur_day']}/day"
+        if "cad_total" in b:
+            return f"CA${b['cad_total']:,} total"
+        return ""
 
     def exp_city(e):
         t = trip()
@@ -290,8 +310,13 @@ def server(input, output, session):
         # today's spend vs target (during the trip)
         if t["start"] <= td <= t["end"]:
             bc = city_by_date()[td]
-            spent = sum(to_eur(e) for e in tstate("expenses") if e["date"] == td)
-            out.append(meter(f"Today in {bc}", spent, daily_target(bc)))
+            todays = [e for e in tstate("expenses") if e["date"] == td]
+            tg = daily_target(bc)
+            if tg:
+                spent = sum(to_eur(e) for e in todays if counts_for(bc, e))
+                out.append(meter(f"Today in {bc} ({budget_label(bc)})", spent, tg))
+            else:
+                out.append(f'<div class="ms">Today in {esc(bc)}: €{sum(to_eur(e) for e in todays):.0f} spent · no budget set</div>')
         tmr = (date.fromisoformat(td) + timedelta(days=1)).isoformat()
         for x in transit_for(tmr):
             if x["level"] in ("flight", "warn"):
@@ -424,8 +449,10 @@ def server(input, output, session):
             bycat[e["cat"]] = bycat.get(e["cat"], 0) + to_eur(e)
         td = today_str()
         today_t = sum(to_eur(e) for e in ex if e["date"] == td)
-        tgt = t["daily_target_eur"]
-        h = (f'<div class="kpis"><div><b>€{today_t:.0f}</b><span>today / €{tgt}</span></div>'
+        tgt = 47
+        tcity = city_by_date().get(td)
+        ttg = daily_target(tcity) if tcity else None
+        h = (f'<div class="kpis"><div><b>€{today_t:.0f}</b><span>today{f" / €{ttg:.0f}" if ttg else ""}</span></div>'
              f'<div><b>€{tot / ndays:.0f}</b><span>avg/day</span></div><div><b>€{tot:.0f}</b><span>total ≈</span></div>'
              f'<div><b>€{cash:.0f}</b><span>cash</span></div></div>')
         h += '<div class="cats">' + " · ".join(f"{k} €{v:.0f}" for k, v in sorted(bycat.items(), key=lambda x: -x[1])) + "</div>"
@@ -438,6 +465,10 @@ def server(input, output, session):
         days_shown = [k for k in cbd0 if k <= td][-21:] or sorted(by_day)[-21:]
         if days_shown:
             vals = [by_day.get(k, 0) for k in days_shown]
+            cash_day = {}
+            for e in ex:
+                if counts_for(cbd0.get(e["date"], ""), e):
+                    cash_day[e["date"]] = cash_day.get(e["date"], 0) + to_eur(e)
             top = max(max(vals), tgt) * 1.15 or 1
             W, H, n = 340, 120, len(days_shown)
             bw = W / n
@@ -445,7 +476,8 @@ def server(input, output, session):
             for i, (k, v) in enumerate(zip(days_shown, vals)):
                 hgt = v / top * (H - 18)
                 col = CITY_COL.get(cbd0.get(k), "#888")
-                cls = "over" if v > daily_target(cbd0.get(k, "")) else ""
+                dtg = daily_target(cbd0.get(k, ""))
+                cls = "over" if dtg and cash_day.get(k, 0) > dtg else ""
                 x = i * bw + bw * 0.15
                 bars.append(f'<rect class="bar {cls}" x="{x:.1f}" y="{H - 14 - hgt:.1f}" width="{bw * 0.7:.1f}" height="{max(hgt, 1):.1f}" '
                             f'fill="{col}" rx="2"><title>{fmt_day(k)}: €{v:.0f}</title></rect>')
@@ -454,33 +486,39 @@ def server(input, output, session):
             ty = H - 14 - tgt / top * (H - 18)
             h += (f'<h5 class="mt-3">Daily spend</h5><svg class="spchart" viewBox="0 0 {W} {H}" role="img" aria-label="Daily spend chart">'
                   f'{"".join(bars)}<line x1="0" x2="{W}" y1="{ty:.1f}" y2="{ty:.1f}" class="tline"/>'
-                  f'<text x="2" y="{ty - 3:.1f}" class="tl">€{tgt}/day</text></svg>'
-                  '<div class="ms">Bars are coloured by city; a red outline means that day went over target.</div>')
+                  f'<text x="2" y="{ty - 3:.1f}" class="tl">€{tgt}/day cash (AMS/BER)</text></svg>'
+                  '<div class="ms">Bars show all spending, coloured by city. A red outline = over that city\'s budget '
+                  '(cash only in Amsterdam/Berlin; Iceland vs CA$1,300). No budget for Vancouver or Penang.</div>')
 
-        # ---- budget bars
+        # ---- budget bars (only cities with a budget; cash-only where set)
         cbd = city_by_date()
         city_days = {}
         for c in cbd.values():
             city_days[c] = city_days.get(c, 0) + 1
-        city_budget = {c: n * daily_target(c) for c, n in city_days.items()}
-        total_budget = sum(city_budget.values())
+        budgeted = [c for c in dict.fromkeys(cbd.values()) if daily_target(c)]
+        city_budget = {c: city_days[c] * daily_target(c) for c in budgeted}
         city_spent = {}
         for e in ex:
             c = exp_city(e)
-            city_spent[c] = city_spent.get(c, 0) + to_eur(e)
+            if c in city_budget and counts_for(c, e):
+                city_spent[c] = city_spent.get(c, 0) + to_eur(e)
         h += '<h5 class="mt-3">Budget</h5>'
         if td >= t["start"]:
-            elapsed = [k for k in cbd if k <= td]
-            pace_budget = sum(daily_target(cbd[k]) for k in elapsed)
-            trip_spent = sum(v for c, v in city_spent.items() if c != "Before trip")
-            h += meter(f"Pace — day {len(elapsed)} of {len(cbd)}", trip_spent, pace_budget,
-                       "What you should have spent by today at your daily targets.")
-        h += meter(f"Whole trip · {len(cbd)} days", tot, total_budget)
-        for c in dict.fromkeys(cbd.values()):  # trip order
+            elapsed = [k for k in cbd if k <= td and cbd[k] in city_budget]
+            if elapsed:
+                pace_budget = sum(daily_target(cbd[k]) for k in elapsed)
+                pace_spent = sum(to_eur(e) for e in ex if e["date"] <= td and cbd.get(e["date"]) in city_budget and counts_for(cbd[e["date"]], e))
+                h += meter(f"Pace — {len(elapsed)} budget days so far", pace_spent, pace_budget,
+                           "Budgeted spend to date: cash in Amsterdam/Berlin, everything in Iceland.")
+        for c in budgeted:
             n = city_days[c]
-            h += meter(f"{c} · {n} day{'s' if n > 1 else ''} × €{daily_target(c)}", city_spent.get(c, 0), city_budget[c])
-        if city_spent.get("Before trip"):
-            h += f'<div class="ms">Plus €{city_spent["Before trip"]:.0f} logged before the trip (counted in the whole-trip bar).</div>'
+            h += meter(f"{c} · {n} days · {budget_label(c)}", city_spent.get(c, 0), city_budget[c])
+        free = [c for c in dict.fromkeys(cbd.values()) if c not in city_budget]
+        for c in free:
+            sp = sum(to_eur(e) for e in ex if exp_city(e) == c)
+            h += f'<div class="ms">{esc(c)}: €{sp:.0f} spent · no budget</div>'
+        if any(exp_city(e) == "Before trip" for e in ex):
+            h += f'<div class="ms">Before the trip: €{sum(to_eur(e) for e in ex if exp_city(e) == "Before trip"):.0f} logged.</div>'
 
         rows = "".join(
             f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}<br><small>{esc(e["note"])}</small>'
