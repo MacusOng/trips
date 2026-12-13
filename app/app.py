@@ -600,6 +600,13 @@ def server(input, output, session):
         return ui.HTML(h)
 
     # ---------- Journal + souvenirs (kept on the phone; photos in IndexedDB)
+    def jnotes(e, d):
+        """Notes of one day, oldest first; an old single-text entry shows as one note (same id the phone uses)."""
+        notes = [n for n in (e.get("notes") or []) if n.get("text") or n.get("refined")]
+        if e.get("text") and not any(n.get("id") == f"n-{d}" for n in notes):
+            notes.insert(0, {"id": f"n-{d}", "at": e.get("at", ""), "text": e["text"]})
+        return sorted(notes, key=lambda n: n.get("at", ""))
+
     MOODS = ["🤩", "😀", "🙂", "😐", "😴", "🥶", "😩"]
 
     @render.ui
@@ -623,7 +630,7 @@ def server(input, output, session):
                  f'<input type="date" id="jdate_pick" class="form-control form-control-sm mt-2" value="{jd}" '
                  f'onchange="Shiny.setInputValue(\'jdate\', this.value)">'
                  f'<div class="moods mt-2" data-mood="{esc(cur.get("mood", ""))}">{moods}</div>'
-                 f'<textarea id="jtext" class="form-control mt-2" rows="4" placeholder="What happened today? A highlight, a taste, a moment…">{esc(cur.get("text", ""))}</textarea>'
+                 f'<textarea id="jtext" class="form-control mt-2" rows="4" oninput="TripApp.jDraft(this)" placeholder="What happened? A highlight, a taste, a moment… Each save adds a new note."></textarea>'
                  f'<div class="jthumbs mt-2">{thumbs}</div>'
                  f'<div class="d-flex gap-2 mt-2"><label class="btn btn-outline-secondary flex-fill">📷 Add photos'
                  f'<input type="file" accept="image/*" multiple hidden onchange="TripApp.addPhotos(this,\'{jd}\')"></label>'
@@ -631,15 +638,28 @@ def server(input, output, session):
                  f'<div id="jmsg" class="ms"></div></div>')
             past = sorted(entries.items(), reverse=True)
             if past:
-                h += '<h5>Your entries</h5>'
+                h += '<h5>Your entries</h5><div class="ms mb-2">✨ = lightly polished overnight · your original is always kept</div>'
                 for d, e in past:
-                    if not (e.get("text") or e.get("photos")):
+                    notes = jnotes(e, d)
+                    if not (notes or e.get("photos")):
                         continue
                     ph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""></span>' for r in e.get("photos", [])[:6])
-                    txt = esc(e.get("text", "")).replace("\n", "<br>")
-                    h += (f'<div class="jent" style="--c:{CITY_COL.get(cbd.get(d, ""), "#888")}" onclick="Shiny.setInputValue(\'jdate\',\'{d}\')">'
-                          f'<div class="ml"><b>{e.get("mood", "")} {fmt_day(d)}</b><span>{esc(cbd.get(d, ""))}</span></div>'
-                          f'<div class="jtx">{txt}</div><div class="jthumbs">{ph}</div></div>')
+                    nh = ""
+                    for n in notes:
+                        nid, orig, ref = esc(n.get("id", "")), n.get("text", ""), n.get("refined") or ""
+                        shown = ref or orig
+                        badge = ('<span class="jb ed">✏️ your edit</span>' if n.get("edited") else
+                                 '<span class="jb ok">✨ polished</span>' if ref else '<span class="jb wait">⏳ polishes tonight</span>')
+                        links = (f'<a href="#" onclick="TripApp.jOrig(\'{nid}\');return false">original</a> · ' if ref and ref != orig else "")
+                        links += (f'<a href="#" onclick="TripApp.jEdit(\'{d}\',\'{nid}\');return false">edit</a> · '
+                                  f'<a href="#" onclick="TripApp.jDel(\'{d}\',\'{nid}\');return false">delete</a>')
+                        orig_box = (f'<div class="jorig" data-n="{nid}" hidden><b>Original:</b> {esc(orig).replace(chr(10), "<br>")}</div>'
+                                    if ref and ref != orig else "")
+                        nh += (f'<div class="jnote"><div class="jnh"><span>{esc(n.get("lt", ""))} {badge}</span><span class="jna">{links}</span></div>'
+                               f'<div class="jtx" data-n="{nid}">{esc(shown).replace(chr(10), "<br>")}</div>{orig_box}</div>')
+                    h += (f'<div class="jent" style="--c:{CITY_COL.get(cbd.get(d, ""), "#888")}">'
+                          f'<div class="ml" onclick="Shiny.setInputValue(\'jdate\',\'{d}\')"><b>{e.get("mood", "")} {fmt_day(d)}</b><span>{esc(cbd.get(d, ""))}</span></div>'
+                          f'{nh}<div class="jthumbs">{ph}</div></div>')
                 h += ('<button type="button" class="btn btn-outline-secondary w-100 mt-2" onclick="TripApp.exportJournal()">'
                       '⬇ Export journal (one page with photos)</button>')
             return ui.HTML(h)

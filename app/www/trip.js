@@ -161,10 +161,22 @@
     const rid = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     await idbDo("readwrite", st => st.put(blob, rid)); return rid;
   }
-  function jEntry(s, d) { const tid = window.__tid; s.journal = s.journal || {}; s.journal[tid] = s.journal[tid] || {}; return (s.journal[tid][d] = s.journal[tid][d] || { photos: [] }); }
-  function grabEditor(e) {
-    const tx = document.getElementById("jtext"), md = document.querySelector(".moods");
-    if (tx) e.text = tx.value; if (md && md.dataset.mood) e.mood = md.dataset.mood; e.at = new Date().toISOString();
+  // a day = { mood, photos, at, notes:[{id, at, lt, text (original, never changed), refined?, rat?, edited?, eat?}] }
+  function jMigrate(e, d) {
+    if (!e) return e;
+    if (e.text) { e.notes = e.notes || []; if (!e.notes.some(n => n.id === "n-" + d)) e.notes.unshift({ id: "n-" + d, at: e.at || d + "T12:00:00Z", text: e.text }); }
+    delete e.text; return e;
+  }
+  function jEntry(s, d) { const tid = window.__tid; s.journal = s.journal || {}; s.journal[tid] = s.journal[tid] || {}; return jMigrate(s.journal[tid][d] = s.journal[tid][d] || { photos: [] }, d); }
+  function grabEditor(e) {   // mood only — note text is saved only by "Save entry"
+    const md = document.querySelector(".moods"); if (md && md.dataset.mood) e.mood = md.dataset.mood; e.at = new Date().toISOString();
+  }
+  const JDRAFT = "tripapp_jdraft"; let jFlash = "";
+  function nStamp(n) { return [n.eat || "", n.rat || "", n.at || ""].sort().pop(); }
+  function mergeNotes(a, b, dead) {
+    const m = new Map();
+    for (const n of [...(a || []), ...(b || [])]) { if (!n.id || dead.includes(n.id)) continue; const o = m.get(n.id); if (!o || nStamp(n) > nStamp(o)) m.set(n.id, n); }
+    return [...m.values()].sort((x, y) => (x.at || "").localeCompare(y.at || ""));
   }
   async function fillThumbs() {
     for (const el of document.querySelectorAll(".jth[data-rid]")) {
@@ -173,7 +185,13 @@
       img.onclick = ev => { ev.stopPropagation(); window.TripApp.showReceipt(el.dataset.rid); };
     }
   }
-  $(document).on("shiny:value", e => { if (e.name === "journal" || e.name === "spend") setTimeout(fillThumbs, 30); });
+  $(document).on("shiny:value", e => {
+    if (e.name === "journal" || e.name === "spend") setTimeout(fillThumbs, 30);
+    if (e.name === "journal") setTimeout(() => {
+      const tx = document.getElementById("jtext"); if (tx && !tx.value) tx.value = ls.get(JDRAFT) || "";
+      const m = document.getElementById("jmsg"); if (m && jFlash) { m.textContent = jFlash; jFlash = ""; }
+    }, 30);
+  });
   function pushExpense(e) {
     const s = state(), tid = window.__tid;
     e.id = e.id || ("e" + Date.now().toString(36)); e.at = new Date().toISOString().slice(11, 16);
@@ -217,10 +235,13 @@
     };
     s.expenses = s.expenses || {}; s.expenses[tid] = byId(s.expenses[tid], p.expenses, del.expenses);
     s.gifts = s.gifts || {}; s.gifts[tid] = byId(s.gifts[tid], p.gifts, del.gifts);
+    const deadN = del.notes = [...new Set([...(del.notes || []), ...(pd.notes || [])])];
     s.journal = s.journal || {}; const lj = s.journal[tid] = s.journal[tid] || {};
-    for (const [d, e] of Object.entries(p.journal || {})) {
-      const mine = lj[d];
-      if (!mine || (e.at || "") > (mine.at || "")) lj[d] = { ...e, photos: [...new Set([...(e.photos || []), ...((mine && mine.photos) || [])])] };
+    for (const d of new Set([...Object.keys(lj), ...Object.keys(p.journal || {})])) {
+      const a = jMigrate(lj[d] ? { ...lj[d] } : null, d), b = jMigrate(p.journal && p.journal[d] ? JSON.parse(JSON.stringify(p.journal[d])) : null, d);
+      const newer = !a ? b : !b ? a : ((b.at || "") > (a.at || "") ? b : a);
+      lj[d] = { ...newer, photos: [...new Set([...((a && a.photos) || []), ...((b && b.photos) || [])])],
+                notes: mergeNotes(a && a.notes, b && b.notes, deadN) };
     }
     for (const k of ["checks", "stops", "pack"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
@@ -340,6 +361,18 @@
           s = mergeInto(s, tid, JSON.parse(unb64u(cur.content)));
           ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" });
         }
+        // 1b) polished journal text written overnight into refined.json (originals are never touched)
+        try {
+          const rf = await gh("GET", `${base}/refined.json`);
+          if (rf) {
+            const R = (JSON.parse(unb64u(rf.content)) || {}).notes || {}; let ch = false;
+            for (const [d, e] of Object.entries((s.journal || {})[tid] || {})) if (e.text) { jMigrate(e, d); ch = true; }
+            for (const e of Object.values((s.journal || {})[tid] || {})) for (const n of e.notes || []) {
+              const r = R[n.id]; if (r && r.text && !n.edited && n.refined !== r.text) { n.refined = r.text; n.rat = r.at || new Date().toISOString(); ch = true; }
+            }
+            if (ch) { ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" }); }
+          }
+        } catch (e) { console.warn("refined.json", e); }
         // 2) photos: upload ours, download any we lack
         const done = new Set(JSON.parse(ls.get(GH_UP) || "[]"));
         for (const rid of photoIds(s)) {
@@ -360,7 +393,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid,
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [] } };
+          habits: (s.habits || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -395,8 +428,39 @@
       box.querySelectorAll(".mood").forEach(b => b.classList.toggle("on", b.textContent === box.dataset.mood));
     },
     saveJournal(d) {
-      const s = state(), e = jEntry(s, d); grabEditor(e); save(s);
-      const m = document.getElementById("jmsg"); if (m) m.textContent = "Saved ✓";
+      const s = state(), e = jEntry(s, d), tx = document.getElementById("jtext"), txt = tx ? tx.value.trim() : "";
+      grabEditor(e);
+      if (txt) {
+        const now = new Date();
+        (e.notes = e.notes || []).push({ id: "n" + now.getTime().toString(36) + Math.random().toString(36).slice(2, 5),
+          at: now.toISOString(), lt: now.toTimeString().slice(0, 5), text: txt });
+      }
+      if (tx) tx.value = ""; ls.del(JDRAFT);
+      jFlash = txt ? (ls.get(GH_KEY) ? "Saved ✓ — backs up to GitHub when you have signal" : "Saved ✓ on this phone") : "Mood saved ✓";
+      save(s);
+      const m = document.getElementById("jmsg"); if (m) m.textContent = jFlash;
+    },
+    jDraft(el) { ls.set(JDRAFT, el.value); },
+    jOrig(id) { const o = document.querySelector(`.jorig[data-n="${id}"]`); if (o) o.hidden = !o.hidden; },
+    jEdit(d, id) {
+      const box = document.querySelector(`.jtx[data-n="${id}"]`); if (!box || box.querySelector("textarea")) return;
+      const n = ((jEntry(state(), d).notes) || []).find(x => x.id === id); if (!n) return;
+      box.innerHTML = `<textarea class="form-control" rows="4">${escH(n.refined || n.text)}</textarea>
+        <div class="d-flex gap-2 mt-1"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.jEditSave('${d}','${id}')">Save edit</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="Shiny.setInputValue('state', localStorage.getItem('tripapp_state'), {priority:'event'})">Cancel</button></div>
+        <div class="ms">Your original stays saved; overnight polishing won't change this note again.</div>`;
+    },
+    jEditSave(d, id) {
+      const box = document.querySelector(`.jtx[data-n="${id}"] textarea`); if (!box) return;
+      const s = state(), n = (jEntry(s, d).notes || []).find(x => x.id === id); if (!n) return;
+      n.refined = box.value.trim() || n.text; n.edited = true; n.eat = new Date().toISOString(); save(s);
+    },
+    jDel(d, id) {
+      if (!confirm("Delete this note (original and polished)?")) return;
+      const s = state(), tid = window.__tid, e = jEntry(s, d);
+      e.notes = (e.notes || []).filter(x => x.id !== id);
+      const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
+      del.notes = [...new Set([...(del.notes || []), id])]; save(s);
     },
     async addPhotos(input, d) {
       const files = [...(input.files || [])]; input.value = ""; if (!files.length) return;
@@ -414,15 +478,15 @@
       const days = Object.keys(all).sort();
       let body = "";
       for (const d of days) {
-        const e = all[d]; if (!(e.text || (e.photos || []).length)) continue;
+        const e = jMigrate({ ...all[d] }, d), notes = e.notes || []; if (!(notes.length || (e.photos || []).length)) continue;
         let imgs = "";
         for (const r of e.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) imgs += `<img src="${await blobToData(b)}">`; } catch (x) {} }
         const nice = new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2><p>${escH(e.text || "").replace(/\n/g, "<br>")}</p><div class="g">${imgs}</div></section>`;
+        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2>${notes.map(n => `<p>${n.lt ? `<span class="t">${escH(n.lt)}</span> ` : ""}${escH(n.refined || n.text).replace(/\n/g, "<br>")}</p>${n.refined && n.refined !== n.text ? `<details><summary>Original</summary><p>${escH(n.text).replace(/\n/g, "<br>")}</p></details>` : ""}`).join("")}<div class="g">${imgs}</div></section>`;
       }
       const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Winter trip journal</title>
 <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:16px;line-height:1.5;color:#222}h1{margin-bottom:0}section{border-top:1px solid #ddd;padding:12px 0}
-h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.g img{width:100%;border-radius:8px}</style></head>
+h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.g img{width:100%;border-radius:8px}.t{color:#888;font-size:.85em}details{color:#666;font-size:.9em;margin:-6px 0 10px}</style></head>
 <body><h1>Winter 2026–27 journal</h1><p>Reykjavík · Amsterdam · Berlin · Penang</p>${body}</body></html>`;
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       a.download = "Trip_Journal_Winter_2026-27.html"; document.body.appendChild(a); a.click(); a.remove();
