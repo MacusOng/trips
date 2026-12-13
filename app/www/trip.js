@@ -235,7 +235,92 @@
     return [...ids];
   }
 
+  // ---------- Passes: on this phone only, AES-GCM with a SECOND passphrase (never sent anywhere)
+  const PP_SALT = "tripapp_pp_salt", PP_CHECK = "tripapp_pp_check", PP_META = "tripapp_passes";
+  let ppKey = null, ppFilter = null, ppTimer = null;
+  const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+  const toB64 = u => btoa(String.fromCharCode(...new Uint8Array(u)));
+  async function ppDerive(pass, salt) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function encB(key, bytes) { const iv = rnd(12); return { iv, ct: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes) }; }
+  async function decB(key, o) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: o.iv }, key, o.ct); }
+  async function encS(key, str) { const o = await encB(key, new TextEncoder().encode(str)); return toB64(o.iv) + "." + toB64(o.ct); }
+  async function decS(key, s) { const [a, b] = s.split("."); return new TextDecoder().decode(await decB(key, { iv: b64(a), ct: b64(b) })); }
+  async function ppMeta() { const m = ls.get(PP_META); return m ? JSON.parse(await decS(ppKey, m)) : []; }
+  async function ppSaveMeta(list) { ls.set(PP_META, await encS(ppKey, JSON.stringify(list))); }
+  function ppArm() { clearTimeout(ppTimer); ppTimer = setTimeout(() => window.TripApp.ppLock(), 5 * 60000); }
+  async function renderPasses() {
+    const root = document.getElementById("passes_root"); if (!root) return;
+    if (!ppKey) {
+      const fresh = !ls.get(PP_CHECK);
+      root.innerHTML = `<div class="card p-3 pplock"><h4>🔒 Passes</h4>
+        <p class="muted small">${fresh ? "Create a second passphrase just for boarding passes and tickets. It stays on this phone and is never sent anywhere — if you forget it, the passes can't be recovered (re-add them from the airline app)." : "Enter your passes passphrase."}</p>
+        <input type="password" id="pp1" class="form-control mb-2" placeholder="Passes passphrase" autocomplete="new-password">
+        ${fresh ? '<input type="password" id="pp2" class="form-control mb-2" placeholder="Repeat it" autocomplete="new-password">' : ""}
+        <button class="btn btn-primary w-100" onclick="TripApp.ppUnlock()">${fresh ? "Create & unlock" : "Unlock"}</button>
+        <div id="ppmsg" class="text-danger small mt-2"></div></div>`;
+      return;
+    }
+    ppArm();
+    const list = (await ppMeta()).sort((a, b) => (a.date + a.title).localeCompare(b.date + b.title));
+    const d = new Date(), today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const shown = ppFilter ? list.filter(p => p.date === ppFilter) : list;
+    const nice = x => new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+    let h = `<div class="d-flex justify-content-between align-items-center mb-2"><b>🎫 Passes ${ppFilter ? "· " + nice(ppFilter) : ""}</b>
+      <span>${ppFilter ? '<a href="#" onclick="TripApp.openPasses(null);return false">show all</a> · ' : ""}<a href="#" onclick="TripApp.ppLock();return false">🔒 lock</a></span></div>`;
+    h += shown.length ? shown.map(p => `<div class="pass" onclick="TripApp.ppShow('${p.id}')"><div><b>${escH(p.title)}</b><div class="ms">${nice(p.date)}</div></div><span>Show ›</span></div>`).join("")
+                      : `<p class="muted">No passes${ppFilter ? " for this day" : ""} yet.</p>`;
+    h += `<div class="card p-3 mt-3"><b>Add a pass</b>
+      <input id="pp_title" class="form-control mt-2" placeholder="e.g. FI696 YVR→KEF boarding pass">
+      <input id="pp_date" type="date" class="form-control mt-2" value="${ppFilter || today}">
+      <label class="btn btn-outline-secondary w-100 mt-2">📷 Choose screenshot / photo<input type="file" accept="image/*" hidden onchange="TripApp.ppAdd(this)"></label>
+      <div class="ms">Saved encrypted on this phone only — not in the GitHub backup.</div></div>`;
+    root.innerHTML = h;
+  }
+  document.addEventListener("shown.bs.tab", e => { if (e.target && e.target.dataset && e.target.dataset.value === "passes") renderPasses(); });
+
   window.TripApp = {
+    async ppUnlock() {
+      const p1 = (document.getElementById("pp1") || {}).value || "", p2el = document.getElementById("pp2"), msg = document.getElementById("ppmsg");
+      if (p1.length < 6) { msg.textContent = "Use at least 6 characters."; return; }
+      try {
+        if (p2el) {
+          if (p1 !== p2el.value) { msg.textContent = "The two don't match."; return; }
+          const salt = rnd(16); ls.set(PP_SALT, toB64(salt));
+          ppKey = await ppDerive(p1, salt); ls.set(PP_CHECK, await encS(ppKey, "passes-ok"));
+        } else {
+          const k = await ppDerive(p1, b64(ls.get(PP_SALT)));
+          if (await decS(k, ls.get(PP_CHECK)) !== "passes-ok") throw 0; ppKey = k;
+        }
+        renderPasses();
+      } catch (e) { ppKey = null; msg.textContent = "Wrong passphrase."; }
+    },
+    ppLock() { ppKey = null; clearTimeout(ppTimer); const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses(); },
+    openPasses(d) { ppFilter = d; const a = document.querySelector('a[data-value="passes"]'); if (a) a.click(); renderPasses(); },
+    async ppAdd(input) {
+      const f = input.files && input.files[0]; input.value = ""; if (!f || !ppKey) return;
+      const title = (document.getElementById("pp_title").value || "Pass").trim(), date = document.getElementById("pp_date").value;
+      const id = "pass:" + Date.now().toString(36);
+      const enc = await encB(ppKey, await f.arrayBuffer());
+      await idbDo("readwrite", st => st.put({ iv: enc.iv, ct: enc.ct, type: f.type || "image/jpeg" }, id));
+      const list = await ppMeta(); list.push({ id, title, date }); await ppSaveMeta(list); renderPasses();
+    },
+    async ppShow(id) {
+      if (!ppKey) return; ppArm();
+      const o = await idbDo("readonly", st => st.get(id)); if (!o) { alert("Pass not found on this phone."); return; }
+      const url = URL.createObjectURL(new Blob([await decB(ppKey, o)], { type: o.type }));
+      const v = document.createElement("div"); v.className = "ppview";
+      v.innerHTML = `<img src="${url}"><div class="ppbar"><button class="btn btn-light" onclick="this.closest('.ppview').remove()">Close</button>
+        <button class="btn btn-outline-light" onclick="TripApp.ppDel('${id}')">Delete</button></div>`;
+      document.body.appendChild(v);
+    },
+    async ppDel(id) {
+      if (!confirm("Delete this pass from the phone?")) return;
+      await idbDo("readwrite", st => st.delete(id)); await ppSaveMeta((await ppMeta()).filter(p => p.id !== id));
+      const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses();
+    },
     ghConnect() {
       const k = prompt("Paste your GitHub key (starts with github_pat_). It is kept only on this phone.");
       if (!k) return;

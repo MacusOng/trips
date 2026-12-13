@@ -238,3 +238,14 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .gdel { text-decoration: none; color: var(--muted); }
 .nav-underline .nav-link[data-value="journal"].active { box-shadow: inset 0 -3px 0 #F0B48E; }
 .sync { text-align: left; max-width: 520px; margin: 0 auto 12px; }
+
+/* passes */
+.passlink { display: inline-block; margin: 4px 0 2px; font-size: .88rem; font-weight: 700; text-decoration: none; }
+.pass { display: flex; justify-content: space-between; align-items: center; background: var(--card); border-left: 5px solid var(--link);
+  border-radius: 8px; padding: 10px 12px; margin: 6px 0; cursor: pointer; box-shadow: var(--shadow); }
+.pass span { color: var(--link); font-weight: 600; }
+.ppview { position: fixed; inset: 0; z-index: 3000; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; }
+.ppview img { max-width: 100%; max-height: 88vh; object-fit: contain; }
+.ppbar { position: fixed; bottom: 16px; display: flex; gap: 10px; }
+.ppbar .btn-outline-light { color: #c00; border-color: #c00; background: #fff; }
+.nav-underline .nav-link[data-value="passes"].active { box-shadow: inset 0 -3px 0 #7AA2F7; }

@@ -70,6 +70,7 @@ app_ui = ui.page_fluid(
                             ui.column(6, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
                      class_="card p-3 mb-3"),
                  ui.output_ui("spend"), value="spend"),
+    ui.nav_panel("🎫 Passes", ui.div(id="passes_root", class_="passes"), value="passes"),
     ui.nav_panel("📓 Journal",
                  ui.input_radio_buttons("jmode", None, {"journal": "📓 Journal", "gifts": "🎁 Souvenirs"}, selected="journal", inline=True),
                  ui.output_ui("journal"), value="journal"),
@@ -270,10 +271,13 @@ def server(input, output, session):
         prog = f'<span class="prog">{len(day["stops"]) - left}/{len(day["stops"])} done</span>'
         ride = trip().get("last_ride", {}).get(day["city"], "")
         ride = f'<div class="ride">🌙 {esc(ride)}</div>' if ride else ""
+        has_bk = any(b["date"] == day["date"] for b in trip()["bookings"])
+        plink = (f'<a class="passlink" href="#" onclick="TripApp.openPasses(\'{day["date"]}\');return false">🎫 Passes for this day</a>'
+                 if has_bk else "")
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
                 + ('<div id="nextup" class="nextup"></div>' if today_view else '')
-                + f'<ol class="stops">{"".join(rows)}</ol>{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')
+                + f'{plink}<ol class="stops">{"".join(rows)}</ol>{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')
 
     async def send_map(div, day):
         pts = [dict(lat=s["lat"], lon=s["lon"], label=f'{s["time"]} {s["text"]}', place=s["place"])
