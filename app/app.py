@@ -581,7 +581,8 @@ def server(input, output, session):
               f'{"disabled" if not unsent else ""}>📤 Send {unsent} new to tracker</button>'
               '<div class="ms">Opens an email to yourself — tap Send. The nightly sync adds them to your tracker sheet.</div></div>')
         h += f'<table class="table table-sm mt-3"><tbody>{rows}</tbody></table>'
-        h += '<p class="small muted">Rates are rough (set in the trip file). Saved on this phone only — export CSV to log it in the tracker.</p>'
+        h += ('<p class="small muted">Newest first. This list is what you log in the app (backed up to GitHub). '
+              'Bank alerts and emailed receipts go straight to your tracker sheet each night, not into this list. Rates are rough.</p>')
         return ui.HTML(h)
 
     # ---------- Pack
