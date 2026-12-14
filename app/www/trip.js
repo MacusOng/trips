@@ -210,6 +210,7 @@
     const el = document.getElementById("gh_status"); if (!el) return;
     if (msg) { el.textContent = msg; return; }
     const at = ls.get(GH_AT);
+    try { taskLine(); } catch (e) {}
     el.textContent = !ls.get(GH_KEY) ? "not connected" : at ? "synced " + new Date(+at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "connected";
   }
   async function gh(method, path, body) {
@@ -678,7 +679,31 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     if (!known) cells.unshift(cell(here.split("/").pop().replace(/_/g, " "), here, true));
     el.innerHTML = cells.join("");
   }
-  document.addEventListener("DOMContentLoaded", () => { tick(); setInterval(tick, 1000); });
+  // scheduled task line under the clocks (the nightly task runs in the cloud, not on this phone)
+  const TASKS = [{ name: "Nightly sync", tz: "Europe/Berlin", h: 22, m: 36, until: "2027-02-07",
+    does: "copies your app spending + bank alerts + emailed receipts to the tracker, polishes new journal notes, then messages you a recap and tomorrow's times" }];
+  function nextRun(t, now) {
+    const ymd = now.toLocaleDateString("en-CA", { timeZone: t.tz }).split("-").map(Number);
+    let at = new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2], t.h, t.m) - offMin(t.tz, now) * 60000);
+    if (at <= now) at = new Date(at.getTime() + 86400000);
+    return at;
+  }
+  function taskLine() {
+    const el = document.getElementById("taskline"); if (!el) return;
+    const now = new Date(), today = now.toLocaleDateString("en-CA");
+    const rows = TASKS.filter(t => today <= t.until).map(t => {
+      const at = nextRun(t, now), mins = Math.round((at - now) / 60000);
+      const when = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      const inS = mins < 60 ? `in ${mins} min` : `in ${Math.floor(mins / 60)} h ${mins % 60} min`;
+      const last = ls.get(GH_AT), backed = !ls.get(GH_KEY) ? "⚠️ backup not connected on this phone"
+        : last ? "last backup " + new Date(+last).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) + (now - last > 6 * 3600000 ? " ⚠️ open with signal" : " ✓") : "not backed up yet";
+      return `<div class="${mins <= 60 ? "soon" : ""}"><b>🌙 ${t.name} ${when}</b> (${inS}) — ${t.does}.
+        <div class="ms">Before then: log today's spending · write journal notes · open the app with signal so it backs up — ${backed}.
+        Missed it? Anything you add later is picked up by the next night's run.</div></div>`;
+    });
+    el.innerHTML = rows.join("");
+  }
+  document.addEventListener("DOMContentLoaded", () => { tick(); taskLine(); setInterval(tick, 1000); setInterval(taskLine, 30000); });
 
   function drawMap(m) {
     const el = document.getElementById(m.div);

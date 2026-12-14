@@ -272,3 +272,7 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .eatck { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .eatck input { width: 1.2em; height: 1.2em; }
 .nav-underline .nav-link[data-value="eats"].active { box-shadow: inset 0 -3px 0 #E0AF68; }
+
+/* scheduled-task line under the clocks */
+.taskline > div { font-size: .88rem; background: var(--card); border-left: 4px solid #7AA2F7; border-radius: 8px; padding: 7px 10px; margin: 6px 0 8px; box-shadow: var(--shadow); }
+.taskline > div.soon { border-left-color: #E0AF68; }
