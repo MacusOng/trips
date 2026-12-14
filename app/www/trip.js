@@ -399,6 +399,17 @@
             if (ch) { ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" }); }
           }
         } catch (e) { console.warn("refined.json", e); }
+        // 1c) card charges in CA$ matched from bank alerts overnight (fx.json) — never overrides one you typed
+        try {
+          const fx = await gh("GET", `${base}/fx.json`);
+          if (fx) {
+            const F = (JSON.parse(unb64u(fx.content)) || {}).expenses || {}; let ch = false;
+            for (const e of ((s.expenses || {})[tid] || [])) {
+              const r = F[e.id]; if (r && r.cad && e.cadset !== "me" && e.cad !== r.cad) { e.cad = r.cad; e.cadset = "bank"; ch = true; }
+            }
+            if (ch) { ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" }); }
+          }
+        } catch (e) { console.warn("fx.json", e); }
         // 2) photos: upload ours, download any we lack
         const done = new Set(JSON.parse(ls.get(GH_UP) || "[]"));
         for (const rid of photoIds(s)) {
@@ -554,7 +565,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const s = state(), tid = window.__tid, ex = (s.expenses || {})[tid] || [], todo = ex.filter(e => !e.sent);
       if (!todo.length || !window.__logmail) return;
       const clean = v => String(v ?? "").replace(/[|\n\r]/g, " ");
-      const lines = todo.map(e => ["TRIPLOG", e.id, e.date, e.amt, e.cur, e.cat, e.pay || "", clean([e.shop, e.note].filter(Boolean).join(" — ")), e.rid ? "photo" : ""].join("|"));
+      const lines = todo.map(e => ["TRIPLOG", e.id, e.date, e.amt, e.cur, e.cat, e.pay || "", clean([e.shop, e.note].filter(Boolean).join(" — ")), e.rid ? "photo" : "", e.cad || ""].join("|"));
       const body = "Trip app log — leave the lines below as they are.\n\n" + lines.join("\n") + "\n";
       const subj = `[Trip log] ${todo.length} expense${todo.length > 1 ? "s" : ""} · ${todo[0].date}`;
       todo.forEach(e => e.sent = true); save(s);
@@ -638,9 +649,9 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       if (gone && gone.rid) idbDo("readwrite", st => st.delete(gone.rid));
     },
     exportCSV() {
-      const s = state(), rows = [["trip", "date", "amount", "currency", "category", "paid", "note", "receipt"]];
+      const s = state(), rows = [["trip", "date", "amount", "currency", "category", "paid", "note", "receipt", "card_cad"]];
       for (const [tid, ex] of Object.entries(s.expenses || {})) for (const e of ex)
-        rows.push([tid, e.date, e.amt, e.cur, e.cat, e.pay || "", [e.shop, e.note].filter(Boolean).join(" — ").replace(/"/g, "'"), e.rid ? "photo on phone" : ""]);
+        rows.push([tid, e.date, e.amt, e.cur, e.cat, e.pay || "", [e.shop, e.note].filter(Boolean).join(" — ").replace(/"/g, "'"), e.rid ? "photo on phone" : "", e.cad || ""]);
       const csv = rows.map(r => r.map(v => `"${v}"`).join(",")).join("\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -775,6 +786,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       e.id = e.id || ("e" + Date.now().toString(36)); e.at = new Date().toISOString().slice(11, 16);
       s.expenses = s.expenses || {}; s.expenses[tid] = s.expenses[tid] || []; s.expenses[tid].push(e); save(s);
       const a = document.getElementById("amt"); if (a) a.value = "";
+      const c = document.getElementById("cad"); if (c) $(c).val("").trigger("change");
       if (e.rid) { pendingRid = ""; Shiny.setInputValue("rid", ""); const b = sBox(); if (b) b.classList.remove("on"); sMsg(""); }
     });
   });

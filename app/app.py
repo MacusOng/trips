@@ -69,8 +69,10 @@ app_ui = ui.page_fluid(
                      ui.row(ui.column(7, ui.input_text("shop", None, placeholder="Company / shop")),
                             ui.column(5, ui.input_date("exdate", None, format="d M"))),
                      ui.input_text("note", None, placeholder="What did you buy? e.g. hot dog + Coke"),
-                     ui.row(ui.column(6, ui.input_select("pay", "Paid with", ["Cash", "Card"])),
-                            ui.column(6, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
+                     ui.row(ui.column(4, ui.input_select("pay", "Paid with", ["Cash", "Card"])),
+                            ui.column(4, ui.input_numeric("cad", "Card CA$", None, min=0, step=0.01)),
+                            ui.column(4, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
+                     ui.div("Card CA$ is optional — what your bank charged (from the Scotiabank alert). Leave it blank and the nightly sync fills it in when it matches the alert.", class_="ms"),
                      class_="card p-3 mb-3"),
                  ui.output_ui("spend"), value="spend"),
     ui.nav_panel("🍽 Eats", ui.output_ui("eats_ui"), value="eats"),
@@ -216,7 +218,10 @@ def server(input, output, session):
         return city_by_date().get(e["date"], "After trip")
 
     def to_eur(e):
-        return e["amt"] * trip()["rates_to_eur"].get(e["cur"], 1)
+        r = trip()["rates_to_eur"]
+        if e.get("cad") and e.get("cur") != "EUR":   # what the card really charged beats the rough rate
+            return e["cad"] * r.get("CAD", 0.67)
+        return e["amt"] * r.get(e["cur"], 1)
 
     def meter(label, spent, budget, sub=""):
         pct = spent / budget * 100 if budget else 0
@@ -581,8 +586,10 @@ def server(input, output, session):
         d = input.exdate()
         await session.send_custom_message("add_expense", dict(
             date=str(d) if d else today_str(), amt=float(input.amt()), cur=input.cur(), cat=input.cat(),
-            shop=(input.shop() or "").strip(), note=(input.note() or "").strip(), pay=input.pay(), rid=getin("rid") or ""))
+            shop=(input.shop() or "").strip(), note=(input.note() or "").strip(), pay=input.pay(), rid=getin("rid") or "",
+            **({"cad": round(float(input.cad()), 2), "cadset": "me"} if input.cad() else {})))
         ui.update_numeric("amt", value=None)
+        ui.update_numeric("cad", value=None)
         ui.update_text("note", value="")
         ui.update_text("shop", value="")
         ui.update_date("exdate", value=today_str())
@@ -592,6 +599,16 @@ def server(input, output, session):
     def _ocr_date():
         if input.ocr_date():
             ui.update_date("exdate", value=input.ocr_date())
+
+    def cad_line(e):
+        c = e.get("cad")
+        if not c:
+            return ""
+        if e.get("cur") == "CAD":
+            return ""
+        rate = c / e["amt"] if e.get("amt") else 0
+        r = f"{rate:.5f}" if rate < 0.1 else f"{rate:.4f}"
+        return f'<br><small class="cadl">CA${c:.2f} card · 1 {esc(e["cur"])} = {r}</small>'
 
     @render.ui
     def spend():
@@ -679,7 +696,7 @@ def server(input, output, session):
             h += f'<div class="ms">Before the trip: €{sum(to_eur(e) for e in ex if exp_city(e) == "Before trip"):.0f} logged.</div>'
 
         rows = "".join(
-            f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}{(" · <b>" + esc(e["shop"]) + "</b>") if e.get("shop") else ""}<br><small>{esc(e.get("note", ""))}</small>'
+            f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}{cad_line(e)}</td><td>{esc(e["cat"])}{(" · <b>" + esc(e["shop"]) + "</b>") if e.get("shop") else ""}<br><small>{esc(e.get("note", ""))}</small>'
             + (f' <a href="#" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\');return false">🧾</a>' if e.get("rid") else "")
             + '</td>'
             f'<td>{e.get("pay","")}{" ✓" if e.get("sent") else ""}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'
