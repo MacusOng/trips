@@ -66,7 +66,9 @@ app_ui = ui.page_fluid(
                      ui.row(ui.column(5, ui.input_numeric("amt", "Amount", None, min=0, step=0.5)),
                             ui.column(3, ui.input_select("cur", "Cur", ["EUR", "ISK", "CAD", "USD", "MYR"])),
                             ui.column(4, ui.input_select("cat", "Type", ["Food", "Transit", "Entry", "Souvenir", "Other"]))),
-                     ui.input_text("note", None, placeholder="What was it? (optional)"),
+                     ui.row(ui.column(7, ui.input_text("shop", None, placeholder="Company / shop")),
+                            ui.column(5, ui.input_date("exdate", None, format="d M"))),
+                     ui.input_text("note", None, placeholder="What did you buy? e.g. hot dog + Coke"),
                      ui.row(ui.column(6, ui.input_select("pay", "Paid with", ["Cash", "Card"])),
                             ui.column(6, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
                      class_="card p-3 mb-3"),
@@ -501,7 +503,7 @@ def server(input, output, session):
         for e in ex:
             if e.get("cat") != "Food":
                 continue
-            nm = (e.get("note") or "").strip()
+            nm = (e.get("shop") or e.get("note") or "").strip()
             if not nm:
                 unnamed += 1
                 continue
@@ -540,10 +542,10 @@ def server(input, output, session):
 
         n_all = len(todo) + len(done)
         h = (f'<div class="eatsum"><b>🍽 {len(done)} of {n_all} reviewed</b>'
-             f'<div class="ms">Places come from your Food expenses (the note is the place name). Open one in Google Maps, write your review there, then tick it.</div></div>')
+             f'<div class="ms">Places come from your Food expenses (the company name, or the note if no company). Open one in Google Maps, write your review there, then tick it.</div></div>')
         h += '<h5 class="mt-2">To review</h5>' + ("".join(card(p, "") for p in todo) or '<p class="muted">All caught up 🎉</p>')
         if unnamed:
-            h += f'<div class="ms">{unnamed} Food expense{"s" if unnamed > 1 else ""} with no place name — add the name in the expense note (Spend tab) to list it here.</div>'
+            h += f'<div class="ms">{unnamed} Food expense{"s" if unnamed > 1 else ""} with no place name — add the company in the Spend tab to list it here.</div>'
         h += ('<div class="card p-3 mt-3"><b>Add a place by hand</b><div class="ms">For a meal you paid by card and didn\'t log, or any place you want to review.</div>'
               '<input id="eat_name" class="form-control mt-2" placeholder="Place name, e.g. Kaffi Vínyl">'
               f'<input id="eat_date" type="date" class="form-control mt-2" value="{today_str()}">'
@@ -576,11 +578,20 @@ def server(input, output, session):
     async def _add():
         if not input.amt():
             return
+        d = input.exdate()
         await session.send_custom_message("add_expense", dict(
-            date=today_str(), amt=float(input.amt()), cur=input.cur(), cat=input.cat(),
-            note=input.note() or "", pay=input.pay(), rid=getin("rid") or ""))
+            date=str(d) if d else today_str(), amt=float(input.amt()), cur=input.cur(), cat=input.cat(),
+            shop=(input.shop() or "").strip(), note=(input.note() or "").strip(), pay=input.pay(), rid=getin("rid") or ""))
         ui.update_numeric("amt", value=None)
         ui.update_text("note", value="")
+        ui.update_text("shop", value="")
+        ui.update_date("exdate", value=today_str())
+
+    @reactive.effect
+    @reactive.event(input.ocr_date)
+    def _ocr_date():
+        if input.ocr_date():
+            ui.update_date("exdate", value=input.ocr_date())
 
     @render.ui
     def spend():
@@ -668,7 +679,7 @@ def server(input, output, session):
             h += f'<div class="ms">Before the trip: €{sum(to_eur(e) for e in ex if exp_city(e) == "Before trip"):.0f} logged.</div>'
 
         rows = "".join(
-            f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}<br><small>{esc(e["note"])}</small>'
+            f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}</td><td>{esc(e["cat"])}{(" · <b>" + esc(e["shop"]) + "</b>") if e.get("shop") else ""}<br><small>{esc(e.get("note", ""))}</small>'
             + (f' <a href="#" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\');return false">🧾</a>' if e.get("rid") else "")
             + '</td>'
             f'<td>{e.get("pay","")}{" ✓" if e.get("sent") else ""}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'

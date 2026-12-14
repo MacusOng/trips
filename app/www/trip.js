@@ -133,9 +133,32 @@
     let isk = null;  // Icelandic receipts often have no decimals: "Samtals 4.590"
     if (best == null) for (const l of lines) if (KEY.test(l)) { const m = l.match(/(\d{1,3}(?:[.,]\d{3})+|\d{3,6})\s*(kr|isk)?\s*$/i); if (m) { isk = num(m[1].replace(/[.,]/g, "")); break; } }
     if (best == null && isk == null) { const all = [...text.matchAll(money)].map(m => num(m[1])).filter(v => v < 5000); if (all.length) best = Math.max(...all); }
-    const merchant = (lines.find(l => /[A-Za-zÀ-ÿ]{3,}/.test(l) && !/^(rechnung|receipt|kassenbon|bon|kvittun|invoice)/i.test(l)) || "").replace(/[^\p{L}\p{N} &'.\-]/gu, "").trim().slice(0, 40);
+    // company = first real line at the top (skip greetings / "receipt" headers / lines that are mostly digits)
+    const HEAD = /^(rechnung|receipt|kassenbon|bon|kvittun|kassakvittun|invoice|welcome|velkomin|willkommen|welkom|copy|afrit|kopie|tax invoice)\b/i;
+    const mIdx = lines.findIndex(l => /[A-Za-zÀ-ÿ]{3,}/.test(l) && !HEAD.test(l) && (l.replace(/[^A-Za-zÀ-ÿ]/g, "").length >= l.replace(/\s/g, "").length / 2));
+    const merchant = (mIdx >= 0 ? lines[mIdx] : "").replace(/[^\p{L}\p{N} &'.\-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+    // items = priced lines between the header and the total
+    const SKIP = /(total|summe|gesamt|totaal|samtals|alls|subtotal|zwischensumme|vsk|vat|mwst|btw|ust|tax|steuer|kort|card|karte|visa|mastercard|maestro|debit|change|rückgeld|wisselgeld|cash|bar|reiðufé|greitt|paid|date|datum|dags|kl\.|uhr|tel|kt\.|www|@|iban|terminal|auth|trans|beleg|kassi|kasse)/i;
+    const kIdx = lines.findIndex(l => KEY.test(l));
+    const items = [];
+    for (let i = mIdx + 1; i < (kIdx > mIdx ? kIdx : lines.length) && items.length < 5; i++) {
+      const l = lines[i]; if (SKIP.test(l)) continue;
+      if (!/(\d[.,]\d{2}|\d{3,})\s*(kr|€|eur|isk|[a-z])?\s*$/i.test(l)) continue;       // must end in a price
+      const name = l.replace(/(\d{1,3}(?:[ .,]\d{3})*(?:[.,]\d{2})?)\s*(kr|€|eur|isk|[a-z])?\s*$/i, "")
+                    .replace(/^\s*\d+\s*[x×*]\s*/i, "").replace(/\s+\d+\s*[x×*]\s*\d.*$/i, "").replace(/[^\p{L}\p{N} &'.\-+%]/gu, " ").replace(/\s+/g, " ").trim();
+      if (name.replace(/[^\p{L}]/gu, "").length >= 3) items.push(name.slice(0, 30));
+    }
+    // date on the receipt (day-first in Europe), only if it falls in the trip window
+    let date = null;
+    const dm = text.match(/\b(20\d\d)-(\d{2})-(\d{2})\b/) || text.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/);
+    if (dm) {
+      let y, mo, d;
+      if (dm[1].length === 4) [y, mo, d] = [+dm[1], +dm[2], +dm[3]]; else [d, mo, y] = [+dm[1], +dm[2], +dm[3] < 100 ? 2000 + +dm[3] : +dm[3]];
+      const iso = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && iso >= "2026-12-01" && iso <= "2027-02-28") date = iso;
+    }
     let cat = "Other"; for (const [re, c] of CAT_HINTS) if (re.test(text)) { cat = c; break; }
-    return { total: best ?? isk, merchant, cat };
+    return { total: best ?? isk, merchant, items: items.join(", "), date, cat };
   }
   const setField = (id, v) => { const el = document.getElementById(id); if (el && v != null) $(el).val(v).trigger("change"); };
   const sBox = () => document.getElementById("scan_box"), sMsg = t => { const m = document.getElementById("scan_msg"); if (m) m.textContent = t; };
@@ -524,14 +547,14 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const r = parseAlert(t);
       if (r.amt != null) setField("amt", r.amt);
       setField("cur", r.cur || (window.__city && CITY_CUR[window.__city]) || "EUR");
-      setField("cat", r.cat); if (r.merchant) setField("note", r.merchant); setField("pay", r.card ? "Card" : "Cash");
+      setField("cat", r.cat); if (r.merchant) setField("shop", r.merchant); setField("pay", r.card ? "Card" : "Cash");
       msg.textContent = r.amt != null ? `Found ${r.amt} ${r.cur || ""}${r.merchant ? " at " + r.merchant : ""} — check, then Add.` : "No amount found — type it in.";
     },
     sendLog() {
       const s = state(), tid = window.__tid, ex = (s.expenses || {})[tid] || [], todo = ex.filter(e => !e.sent);
       if (!todo.length || !window.__logmail) return;
       const clean = v => String(v ?? "").replace(/[|\n\r]/g, " ");
-      const lines = todo.map(e => ["TRIPLOG", e.id, e.date, e.amt, e.cur, e.cat, e.pay || "", clean(e.note), e.rid ? "photo" : ""].join("|"));
+      const lines = todo.map(e => ["TRIPLOG", e.id, e.date, e.amt, e.cur, e.cat, e.pay || "", clean([e.shop, e.note].filter(Boolean).join(" — ")), e.rid ? "photo" : ""].join("|"));
       const body = "Trip app log — leave the lines below as they are.\n\n" + lines.join("\n") + "\n";
       const subj = `[Trip log] ${todo.length} expense${todo.length > 1 ? "s" : ""} · ${todo[0].date}`;
       todo.forEach(e => e.sent = true); save(s);
@@ -552,8 +575,10 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
         const r = parseReceipt(data.text);
         if (r.total != null) setField("amt", r.total);
         if (window.__city && CITY_CUR[window.__city]) setField("cur", CITY_CUR[window.__city]);
-        setField("cat", r.cat); if (r.merchant) setField("note", r.merchant);
-        sMsg(r.total != null ? `Found ${r.total}${r.merchant ? " at " + r.merchant : ""} — check it, then tap Add.` : "Couldn't find the total — type it in, the photo is kept.");
+        setField("cat", r.cat); if (r.merchant) setField("shop", r.merchant); if (r.items) setField("note", r.items);
+        if (r.date) Shiny.setInputValue("ocr_date", r.date, { priority: "event" });
+        sMsg(r.total != null ? `Found ${r.total}${r.merchant ? " at " + r.merchant : ""}${r.date ? " on " + r.date.slice(5) : ""}${r.items ? " · items filled in" : ""} — check company, items and date, then tap Add.`
+                             : "Couldn't find the total — type it in, the photo is kept.");
       } catch (e) { console.error("receipt OCR failed", e); sMsg("Couldn't read it here (no signal on first use?). Type the amount — the photo is kept."); }
     },
     clearScan() {
@@ -615,7 +640,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     exportCSV() {
       const s = state(), rows = [["trip", "date", "amount", "currency", "category", "paid", "note", "receipt"]];
       for (const [tid, ex] of Object.entries(s.expenses || {})) for (const e of ex)
-        rows.push([tid, e.date, e.amt, e.cur, e.cat, e.pay || "", (e.note || "").replace(/"/g, "'"), e.rid ? "photo on phone" : ""]);
+        rows.push([tid, e.date, e.amt, e.cur, e.cat, e.pay || "", [e.shop, e.note].filter(Boolean).join(" — ").replace(/"/g, "'"), e.rid ? "photo on phone" : ""]);
       const csv = rows.map(r => r.map(v => `"${v}"`).join(",")).join("\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
