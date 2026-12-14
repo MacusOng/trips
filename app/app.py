@@ -274,6 +274,8 @@ def server(input, output, session):
         has_bk = any(b["date"] == day["date"] for b in trip()["bookings"])
         plink = (f'<a class="passlink" href="#" onclick="TripApp.openPasses(\'{day["date"]}\');return false">🎫 Passes for this day</a>'
                  if has_bk else "")
+        if any(day["date"] in g["dates"] for g in trip().get("books", [])):
+            plink += (' <a class="passlink" href="#" onclick="TripApp.goBooks();return false">📚 Book shortlist</a>')
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
                 + ('<div id="nextup" class="nextup"></div>' if today_view else '')
@@ -457,6 +459,29 @@ def server(input, output, session):
                   f'{rows}</details>')
         return h
 
+    def books_html(t, td, done):
+        groups = t.get("books", [])
+        if not groups:
+            return ""
+        cbd = city_by_date()
+        here = cbd.get(td) if t["start"] <= td <= t["end"] else None
+        h = '<h5 class="mt-3" id="books_top">📚 Books to buy</h5>'
+        for g in groups:
+            col = CITY_COL.get(g["city"], "#888")
+            n_ok = sum(1 for it in g["items"] if done.get(it["id"]))
+            is_open = g["city"] == here
+            when = " · ".join(fmt_day(d) for d in g["dates"])
+            rows = "".join(
+                f'<label class="ck ap" style="--f:{col}"><input type="checkbox" {"checked" if done.get(it["id"]) else ""} '
+                f'onchange="TripApp.toggle(\'checks\',\'{it["id"]}\',this.checked)">'
+                f'<span><b>{esc(it["title"])}</b> — {esc(it["what"])} <span class="ms">· pick it if {esc(it["pick"])}</span></span></label>'
+                for it in g["items"])
+            count = f'{n_ok}/{len(g["items"])} bought' if g["items"] else "shop only"
+            h += (f'<details class="psec" id="books_{esc(g["city"])}" style="--c:{col}"{" open" if is_open else ""}>'
+                  f'<summary><span><b>{esc(g["city"])}</b> · {esc(g["shop"])}</span><span class="pc">{count}</span></summary>'
+                  f'<div class="pnote">{esc(g["note"])}{(" <b>When:</b> " + when) if when else ""}</div>{rows}</details>')
+        return h
+
     # ---------- Checklist
     @render.ui
     def checklist():
@@ -471,7 +496,7 @@ def server(input, output, session):
         h += f'<details class="mt-3"><summary>Done ({len(closed)})</summary>' + "".join(check_item(c, True) for c in closed) + "</details>"
         legend = ('<div class="legend"><span style="color:#C0392B">■ before you fly</span> '
                   '<span style="color:#D68910">■ on-trip deadline</span> <span style="color:#2E7D5B">■ done</span></div>')
-        return ui.HTML(legend + h + apps_html(t, today_str(), done))
+        return ui.HTML(legend + h + apps_html(t, today_str(), done) + books_html(t, today_str(), done))
 
     # ---------- Spend
     @reactive.effect
