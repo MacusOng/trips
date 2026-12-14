@@ -571,6 +571,10 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       if (p) open(p, document.getElementById("remember").checked, false);
     },
     lock() { ls.del(PASS_KEY); location.reload(); },
+    goApps() {
+      const a = document.querySelector('a[data-value="todo"]'); if (a) a.click();
+      setTimeout(() => { const d = document.querySelector('details[id^="apps_"][open]') || document.querySelector('details[id^="apps_"]'); if (d) d.scrollIntoView({ behavior: "smooth", block: "start" }); }, 300);
+    },
     toggle(kind, id, on) {
       const s = state(), tid = window.__tid;
       s[kind] = s[kind] || {}; s[kind][tid] = s[kind][tid] || {}; s[kind][tid][id] = on; save(s);
@@ -732,7 +736,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
   const packOpen = {};
   document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("psec")) packOpen[e.target.id] = e.target.open; }, true);
   $(document).on("shiny:value", e => {
-    if (e.name === "packing") setTimeout(() => { for (const [id, o] of Object.entries(packOpen)) { const d = document.getElementById(id); if (d) d.open = o; } }, 0);
+    if (e.name === "packing" || e.name === "checklist") setTimeout(() => { for (const [id, o] of Object.entries(packOpen)) { const d = document.getElementById(id); if (d) d.open = o; } }, 0);
   });
 
   // date strip: keep the picked day in view; swipe the day's plan to move a day

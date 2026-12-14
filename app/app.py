@@ -341,6 +341,12 @@ def server(input, output, session):
         await send_map("map_today", day)
         # deadlines within 7 days
         done = tstate("checks")
+        ag = app_group_now(t, td)
+        if ag and td <= t["end"]:
+            left = [it["name"] for it in ag["items"] if not done.get(it["id"])]
+            if left:
+                out.append(f'<a class="passlink" href="#" onclick="TripApp.goApps();return false">📲 {len(left)} {esc(ag["city"])} app'
+                           f'{"s" if len(left) > 1 else ""} not ticked yet: {esc(", ".join(left[:4]))}{"…" if len(left) > 4 else ""}</a>')
         soon_to = (date.fromisoformat(td) + timedelta(days=7)).isoformat()
         dl = [c for c in t["checklist"] if c["due"] <= soon_to and not done.get(c["id"], c.get("done", False))]
         if dl:
@@ -422,6 +428,35 @@ def server(input, output, session):
             h += '<details class="mt-3"><summary>Past</summary>' + "".join(booking_card(b) for b in past) + "</details>"
         return ui.HTML(h)
 
+    def app_group_now(t, td):
+        """The city app group for today (before the trip: the first city)."""
+        groups = [g for g in t.get("apps", []) if g["city"] != "Everywhere"]
+        if td < t["start"]:
+            return groups[0] if groups else None
+        cur = [g for g in groups if g["start"] <= td <= g["end"]]
+        return cur[-1] if cur else None
+
+    def apps_html(t, td, done):
+        groups = t.get("apps", [])
+        if not groups:
+            return ""
+        now = app_group_now(t, td)
+        h = '<h5 class="mt-1">📲 Apps by city</h5><div class="ms mb-1">Tick each one once it\'s installed and signed in. 📩 = sign-up texts a code to your Canadian number — do it on Wi-Fi.</div>'
+        for g in groups:
+            n_ok = sum(1 for it in g["items"] if done.get(it["id"]))
+            col = CITY_COL.get(g["city"], "#888")
+            is_open = (g is now or g["city"] == "Everywhere") and n_ok < len(g["items"]) and td <= g["end"]
+            rows = "".join(
+                f'<label class="ck ap" style="--f:{col}"><input type="checkbox" {"checked" if done.get(it["id"]) else ""} '
+                f'onchange="TripApp.toggle(\'checks\',\'{it["id"]}\',this.checked)">'
+                f'<span><b>{esc(it["name"])}</b>{" 📩" if it["sms"] else ""} — {esc(it["use"])} <span class="ms">· {esc(it["cost"])}</span></span></label>'
+                for it in g["items"])
+            when = "" if g["city"] == "Everywhere" else f' · {fmt_day(g["start"])}'
+            h += (f'<details class="psec" id="apps_{esc(g["city"])}" style="--c:{col}"{" open" if is_open else ""}>'
+                  f'<summary><span><b>{esc(g["city"])}</b>{when}</span><span class="pc">{n_ok}/{len(g["items"])}{" ✓" if n_ok == len(g["items"]) else ""}</span></summary>'
+                  f'{rows}</details>')
+        return h
+
     # ---------- Checklist
     @render.ui
     def checklist():
@@ -436,7 +471,7 @@ def server(input, output, session):
         h += f'<details class="mt-3"><summary>Done ({len(closed)})</summary>' + "".join(check_item(c, True) for c in closed) + "</details>"
         legend = ('<div class="legend"><span style="color:#C0392B">■ before you fly</span> '
                   '<span style="color:#D68910">■ on-trip deadline</span> <span style="color:#2E7D5B">■ done</span></div>')
-        return ui.HTML(legend + h)
+        return ui.HTML(legend + h + apps_html(t, today_str(), done))
 
     # ---------- Spend
     @reactive.effect

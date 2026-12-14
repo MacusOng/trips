@@ -259,3 +259,7 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .jb { font-size: .75rem; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
 .jb.ok { background: rgba(122,162,247,.18); } .jb.ed { background: rgba(224,175,104,.22); } .jb.wait { background: rgba(127,127,127,.15); }
 .jorig { font-size: .88rem; opacity: .8; border-left: 3px solid rgba(127,127,127,.4); padding-left: 8px; margin-top: 4px; }
+
+/* apps by city */
+.psec .ck.ap { background: transparent; margin: 2px 8px; padding: 6px 4px; border-left: 0; font-size: .92rem; }
+.psec .pc { color: var(--muted); white-space: nowrap; }
