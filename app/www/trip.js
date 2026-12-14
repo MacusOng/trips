@@ -243,7 +243,9 @@
       lj[d] = { ...newer, photos: [...new Set([...((a && a.photos) || []), ...((b && b.photos) || [])])],
                 notes: mergeNotes(a && a.notes, b && b.notes, deadN) };
     }
-    for (const k of ["checks", "stops", "pack"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    del.eatsx = [...new Set([...(del.eatsx || []), ...(pd.eatsx || [])])];
+    s.eatsx = s.eatsx || {}; s.eatsx[tid] = byId(s.eatsx[tid], p.eatsx, del.eatsx);
+    for (const k of ["checks", "stops", "pack", "eats"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     return s;
@@ -393,7 +395,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid,
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -410,7 +412,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "deleted"]) { s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "eatsx", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -578,6 +580,20 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     goApps() {
       const a = document.querySelector('a[data-value="todo"]'); if (a) a.click();
       setTimeout(() => { const d = document.querySelector('details[id^="apps_"][open]') || document.querySelector('details[id^="apps_"]'); if (d) d.scrollIntoView({ behavior: "smooth", block: "start" }); }, 300);
+    },
+    eatSet(k, v) { const s = state(), tid = window.__tid; s.eats = s.eats || {}; s.eats[tid] = s.eats[tid] || {}; s.eats[tid][k] = v; save(s); },
+    eatAdd() {
+      const n = (document.getElementById("eat_name").value || "").trim(), d = document.getElementById("eat_date").value;
+      if (!n || !d) return;
+      const s = state(), tid = window.__tid; s.eatsx = s.eatsx || {}; s.eatsx[tid] = s.eatsx[tid] || [];
+      s.eatsx[tid].push({ id: "m" + Date.now().toString(36), name: n, date: d, at: new Date().toISOString() }); save(s);
+    },
+    eatDel(id) {
+      if (!confirm("Remove this place from the list?")) return;
+      const s = state(), tid = window.__tid;
+      s.eatsx[tid] = (s.eatsx[tid] || []).filter(x => x.id !== id);
+      const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
+      del.eatsx = [...new Set([...(del.eatsx || []), id])]; save(s);
     },
     toggle(kind, id, on) {
       const s = state(), tid = window.__tid;

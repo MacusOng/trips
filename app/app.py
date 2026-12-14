@@ -2,6 +2,7 @@
 Trip data ships encrypted (AES-GCM); it is decrypted on the phone with your passphrase.
 Ticks, expenses and the colour theme live in the phone's local storage."""
 import json
+import urllib.parse
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -70,6 +71,7 @@ app_ui = ui.page_fluid(
                             ui.column(6, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
                      class_="card p-3 mb-3"),
                  ui.output_ui("spend"), value="spend"),
+    ui.nav_panel("🍽 Eats", ui.output_ui("eats_ui"), value="eats"),
     ui.nav_panel("🎫 Passes", ui.div(id="passes_root", class_="passes"), value="passes"),
     ui.nav_panel("📓 Journal",
                  ui.input_radio_buttons("jmode", None, {"journal": "📓 Journal", "gifts": "🎁 Souvenirs"}, selected="journal", inline=True),
@@ -481,6 +483,76 @@ def server(input, output, session):
                   f'<summary><span><b>{esc(g["city"])}</b> · {esc(g["shop"])}</span><span class="pc">{count}</span></summary>'
                   f'<div class="pnote">{esc(g["note"])}{(" <b>When:</b> " + when) if when else ""}</div>{rows}</details>')
         return h
+
+    # ---------- Eats: places from Food expenses (+ added by hand), ticked off once reviewed on Google
+    def eat_key(name):
+        import hashlib
+        return "e" + hashlib.sha1(" ".join(name.lower().split()).encode()).hexdigest()[:8]
+
+    @render.ui
+    def eats_ui():
+        t = trip()
+        if not t:
+            return ui.HTML("")
+        cbd = city_by_date()
+        ex = tstate("expenses") or []
+        st = tstate("eats") or {}
+        places, unnamed = {}, 0
+        for e in ex:
+            if e.get("cat") != "Food":
+                continue
+            nm = (e.get("note") or "").strip()
+            if not nm:
+                unnamed += 1
+                continue
+            k = eat_key(nm)
+            p = places.setdefault(k, {"key": k, "name": nm, "dates": [], "eur": 0.0, "city": exp_city(e), "manual": False})
+            p["dates"].append(e["date"]); p["eur"] += to_eur(e)
+        for m in tstate("eatsx") or []:
+            k = m["id"]
+            places[k] = {"key": k, "name": m["name"], "dates": [m["date"]], "eur": 0.0,
+                         "city": cbd.get(m["date"], "Before trip" if m["date"] < t["start"] else "After trip"), "manual": True}
+        allp = sorted(places.values(), key=lambda p: max(p["dates"]), reverse=True)
+        todo = [p for p in allp if st.get(p["key"]) not in ("r", "h")]
+        done = [p for p in allp if st.get(p["key"]) == "r"]
+        hid = [p for p in allp if st.get(p["key"]) == "h"]
+
+        def card(p, mode):
+            col = CITY_COL.get(p["city"], "#888")
+            q = urllib.parse.quote_plus(f'{p["name"]} {p["city"] if p["city"] in CITY_COL else ""}'.strip())
+            ds = sorted(set(p["dates"]))
+            when = ", ".join(fmt_day(d) for d in ds[-3:]) + (f" (+{len(ds) - 3})" if len(ds) > 3 else "")
+            info = f'{esc(p["city"])} · {when}' + (f' · ≈€{p["eur"]:.0f}' if p["eur"] else "") + (" · added by hand" if p["manual"] else "")
+            k = p["key"]
+            tick = (f'<label class="eatck"><input type="checkbox" {"checked" if mode == "r" else ""} '
+                    f'onchange="TripApp.eatSet(\'{k}\', this.checked ? \'r\' : false)"> Reviewed on Google</label>')
+            if mode == "h":
+                extra = f'<a href="#" onclick="TripApp.eatSet(\'{k}\', false);return false">show again</a>'
+                tick = ""
+            elif p["manual"]:
+                extra = f'<a href="#" onclick="TripApp.eatDel(\'{k}\');return false">remove</a>'
+            else:
+                extra = f'<a href="#" onclick="TripApp.eatSet(\'{k}\', \'h\');return false">hide</a>'
+            return (f'<div class="eat" style="--c:{col}"><div class="eh"><b>{esc(p["name"])}</b><span class="ms">{extra}</span></div>'
+                    f'<div class="ms">{info}</div><div class="eb">'
+                    f'<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query={q}">⭐ Open in Google Maps</a>'
+                    f'{tick}</div></div>')
+
+        n_all = len(todo) + len(done)
+        h = (f'<div class="eatsum"><b>🍽 {len(done)} of {n_all} reviewed</b>'
+             f'<div class="ms">Places come from your Food expenses (the note is the place name). Open one in Google Maps, write your review there, then tick it.</div></div>')
+        h += '<h5 class="mt-2">To review</h5>' + ("".join(card(p, "") for p in todo) or '<p class="muted">All caught up 🎉</p>')
+        if unnamed:
+            h += f'<div class="ms">{unnamed} Food expense{"s" if unnamed > 1 else ""} with no place name — add the name in the expense note (Spend tab) to list it here.</div>'
+        h += ('<div class="card p-3 mt-3"><b>Add a place by hand</b><div class="ms">For a meal you paid by card and didn\'t log, or any place you want to review.</div>'
+              '<input id="eat_name" class="form-control mt-2" placeholder="Place name, e.g. Kaffi Vínyl">'
+              f'<input id="eat_date" type="date" class="form-control mt-2" value="{today_str()}">'
+              '<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.eatAdd()">Add place</button></div>')
+        if done:
+            h += f'<details class="psec mt-3" style="--c:#4A8"><summary><span><b>Reviewed ✓</b></span><span class="pc">{len(done)}</span></summary>{"".join(card(p, "r") for p in done)}</details>'
+        if hid:
+            h += f'<details class="psec mt-2" style="--c:#888"><summary><span><b>Hidden</b> (groceries etc.)</span><span class="pc">{len(hid)}</span></summary>{"".join(card(p, "h") for p in hid)}</details>'
+        return ui.HTML(h)
 
     # ---------- Checklist
     @render.ui

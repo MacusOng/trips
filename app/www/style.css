@@ -263,3 +263,12 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 /* apps by city */
 .psec .ck.ap { background: transparent; margin: 2px 8px; padding: 6px 4px; border-left: 0; font-size: .92rem; }
 .psec .pc { color: var(--muted); white-space: nowrap; }
+
+/* eats */
+.eatsum { background: var(--card); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); }
+.eat { background: var(--card); border-left: 5px solid var(--c); border-radius: 8px; padding: 9px 11px; margin: 7px 0; box-shadow: var(--shadow); }
+.eat .eh { display: flex; justify-content: space-between; gap: 8px; }
+.eat .eb { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.eatck { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.eatck input { width: 1.2em; height: 1.2em; }
+.nav-underline .nav-link[data-value="eats"].active { box-shadow: inset 0 -3px 0 #E0AF68; }
