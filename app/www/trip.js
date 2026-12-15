@@ -194,7 +194,15 @@
   function grabEditor(e) {   // mood only — note text is saved only by "Save entry"
     const md = document.querySelector(".moods"); if (md && md.dataset.mood) e.mood = md.dataset.mood; e.at = new Date().toISOString();
   }
-  const JDRAFT = "tripapp_jdraft"; let jFlash = "";
+  const JDRAFT = "tripapp_jdraft", JDRAFT_PH = "tripapp_jdraft_ph"; let jFlash = "";
+  const pendPh = () => { try { return JSON.parse(ls.get(JDRAFT_PH) || "[]"); } catch (e) { return []; } };
+  function renderPend() {
+    const box = document.getElementById("jpend"); if (!box) return;
+    const ids = pendPh();
+    box.innerHTML = ids.map(r => `<span class="jth" data-rid="${r}"><img alt=""><a href="#" onclick="TripApp.dropPending('${r}');return false">✕</a></span>`).join("")
+      + (ids.length ? `<div class="ms w-100">${ids.length} photo${ids.length > 1 ? "s" : ""} will be saved with this note.</div>` : "");
+    fillThumbs();
+  }
   function nStamp(n) { return [n.eat || "", n.rat || "", n.at || ""].sort().pop(); }
   function mergeNotes(a, b, dead) {
     const m = new Map();
@@ -213,6 +221,7 @@
     if (e.name === "journal") setTimeout(() => {
       const tx = document.getElementById("jtext"); if (tx && !tx.value) tx.value = ls.get(JDRAFT) || "";
       const m = document.getElementById("jmsg"); if (m && jFlash) { m.textContent = jFlash; jFlash = ""; }
+      renderPend();
     }, 30);
   });
   function pushExpense(e) {
@@ -278,7 +287,10 @@
     const ids = new Set();
     for (const t of Object.values(s.expenses || {})) for (const e of t) if (e.rid) ids.add(e.rid);
     for (const t of Object.values(s.gifts || {})) for (const g of t) if (g.rid) ids.add(g.rid);
-    for (const t of Object.values(s.journal || {})) for (const e of Object.values(t)) for (const r of e.photos || []) ids.add(r);
+    for (const t of Object.values(s.journal || {})) for (const e of Object.values(t)) {
+      for (const r of e.photos || []) ids.add(r);
+      for (const n of e.notes || []) for (const r of n.photos || []) ids.add(r);
+    }
     return [...ids];
   }
 
@@ -465,15 +477,15 @@
       box.querySelectorAll(".mood").forEach(b => b.classList.toggle("on", b.textContent === box.dataset.mood));
     },
     saveJournal(d) {
-      const s = state(), e = jEntry(s, d), tx = document.getElementById("jtext"), txt = tx ? tx.value.trim() : "";
+      const s = state(), e = jEntry(s, d), tx = document.getElementById("jtext"), txt = tx ? tx.value.trim() : "", ph = pendPh();
       grabEditor(e);
-      if (txt) {
+      if (txt || ph.length) {
         const now = new Date();
         (e.notes = e.notes || []).push({ id: "n" + now.getTime().toString(36) + Math.random().toString(36).slice(2, 5),
-          at: now.toISOString(), lt: now.toTimeString().slice(0, 5), text: txt });
+          at: now.toISOString(), lt: now.toTimeString().slice(0, 5), text: txt, ...(ph.length ? { photos: ph } : {}) });
       }
-      if (tx) tx.value = ""; ls.del(JDRAFT);
-      jFlash = txt ? (ls.get(GH_KEY) ? "Saved ✓ — backs up to GitHub when you have signal" : "Saved ✓ on this phone") : "Mood saved ✓";
+      if (tx) tx.value = ""; ls.del(JDRAFT); ls.del(JDRAFT_PH);
+      jFlash = (txt || ph.length) ? (ls.get(GH_KEY) ? "Saved ✓ — backs up to GitHub when you have signal" : "Saved ✓ on this phone") : "Mood saved ✓";
       save(s);
       const m = document.getElementById("jmsg"); if (m) m.textContent = jFlash;
     },
@@ -485,7 +497,9 @@
       box.innerHTML = `<textarea class="form-control" rows="4">${escH(n.refined || n.text)}</textarea>
         <div class="d-flex gap-2 mt-1"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.jEditSave('${d}','${id}')">Save edit</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="Shiny.setInputValue('state', localStorage.getItem('tripapp_state'), {priority:'event'})">Cancel</button></div>
-        <div class="ms">Your original stays saved; overnight polishing won't change this note again.</div>`;
+        <div class="ms">Your original stays saved; overnight polishing won't change this note again.</div>
+        ${(n.photos || []).length ? `<div class="jthumbs mt-1">${n.photos.map(r => `<span class="jth" data-rid="${r}"><img alt=""><a href="#" onclick="TripApp.jPhotoDel('${d}','${id}','${r}');return false">✕</a></span>`).join("")}</div>` : ""}`;
+      fillThumbs();
     },
     jEditSave(d, id) {
       const box = document.querySelector(`.jtx[data-n="${id}"] textarea`); if (!box) return;
@@ -499,16 +513,20 @@
       const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
       del.notes = [...new Set([...(del.notes || []), id])]; save(s);
     },
-    async addPhotos(input, d) {
+    async addPhotos(input, d) {   // photos wait in the editor and are saved WITH the next note
       const files = [...(input.files || [])]; input.value = ""; if (!files.length) return;
-      const m = document.getElementById("jmsg"); if (m) m.textContent = `Saving ${files.length} photo${files.length > 1 ? "s" : ""}…`;
+      const m = document.getElementById("jmsg"); if (m) m.textContent = `Adding ${files.length} photo${files.length > 1 ? "s" : ""}…`;
       const rids = []; for (const f of files) rids.push(await savePhoto(f, 1280));
-      const s = state(), e = jEntry(s, d); grabEditor(e); e.photos = (e.photos || []).concat(rids); save(s);
+      ls.set(JDRAFT_PH, JSON.stringify(pendPh().concat(rids))); renderPend();
+      if (m) m.textContent = "Photos added — tap Save entry to keep them with your note.";
     },
-    dropPhoto(d, rid) {
-      if (!confirm("Remove this photo from the entry?")) return;
-      const s = state(), e = jEntry(s, d); grabEditor(e); e.photos = (e.photos || []).filter(x => x !== rid); save(s);
-      idbDo("readwrite", st => st.delete(rid));
+    dropPending(rid) {   // not saved yet, so removing it here touches nothing in your journal
+      ls.set(JDRAFT_PH, JSON.stringify(pendPh().filter(x => x !== rid))); idbDo("readwrite", st => st.delete(rid)); renderPend();
+    },
+    jPhotoDel(d, id, rid) {
+      if (!confirm("Remove this photo from the saved note?")) return;
+      const s = state(), n = (jEntry(s, d).notes || []).find(x => x.id === id); if (!n) return;
+      n.photos = (n.photos || []).filter(x => x !== rid); n.eat = new Date().toISOString(); save(s);
     },
     async exportJournal() {
       const s = state(), tid = window.__tid, all = ((s.journal || {})[tid]) || {};
@@ -519,7 +537,7 @@
         let imgs = "";
         for (const r of e.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) imgs += `<img src="${await blobToData(b)}">`; } catch (x) {} }
         const nice = new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2>${notes.map(n => `<p>${n.lt ? `<span class="t">${escH(n.lt)}</span> ` : ""}${escH(n.refined || n.text).replace(/\n/g, "<br>")}</p>${n.refined && n.refined !== n.text ? `<details><summary>Original</summary><p>${escH(n.text).replace(/\n/g, "<br>")}</p></details>` : ""}`).join("")}<div class="g">${imgs}</div></section>`;
+        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2>${(await Promise.all(notes.map(async n => { let ni = ""; for (const r of n.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) ni += `<img src="${await blobToData(b)}">`; } catch (x) {} } return { n, ni }; }))).map(({ n, ni }) => `<p>${n.lt ? `<span class="t">${escH(n.lt)}</span> ` : ""}${escH(n.refined || n.text).replace(/\n/g, "<br>")}</p>${ni ? `<div class="g">${ni}</div>` : ""}${n.refined && n.refined !== n.text ? `<details><summary>Original</summary><p>${escH(n.text).replace(/\n/g, "<br>")}</p></details>` : ""}`).join("")}<div class="g">${imgs}</div></section>`;
       }
       const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Winter trip journal</title>
 <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:16px;line-height:1.5;color:#222}h1{margin-bottom:0}section{border-top:1px solid #ddd;padding:12px 0}

@@ -763,7 +763,7 @@ def server(input, output, session):
     # ---------- Journal + souvenirs (kept on the phone; photos in IndexedDB)
     def jnotes(e, d):
         """Notes of one day, oldest first; an old single-text entry shows as one note (same id the phone uses)."""
-        notes = [n for n in (e.get("notes") or []) if n.get("text") or n.get("refined")]
+        notes = [n for n in (e.get("notes") or []) if n.get("text") or n.get("refined") or n.get("photos")]
         if e.get("text") and not any(n.get("id") == f"n-{d}" for n in notes):
             notes.insert(0, {"id": f"n-{d}", "at": e.get("at", ""), "text": e["text"]})
         return sorted(notes, key=lambda n: n.get("at", ""))
@@ -785,14 +785,12 @@ def server(input, output, session):
             city = cbd.get(jd, "Before trip" if jd < t["start"] else "")
             moods = "".join(f'<button type="button" class="mood{" on" if cur.get("mood") == m else ""}" '
                             f'onclick="TripApp.pickMood(this,\'{m}\')">{m}</button>' for m in MOODS)
-            thumbs = "".join(f'<span class="jth" data-rid="{esc(r)}"><img alt=""><a href="#" onclick="TripApp.dropPhoto(\'{jd}\',\'{esc(r)}\');return false">✕</a></span>'
-                             for r in cur.get("photos", []))
             h = (f'<div class="card p-3 mb-3 jed"><div class="ml"><b>{fmt_day(jd)}</b><span>{esc(city)}</span></div>'
                  f'<input type="date" id="jdate_pick" class="form-control form-control-sm mt-2" value="{jd}" '
                  f'onchange="Shiny.setInputValue(\'jdate\', this.value)">'
                  f'<div class="moods mt-2" data-mood="{esc(cur.get("mood", ""))}">{moods}</div>'
                  f'<textarea id="jtext" class="form-control mt-2" rows="4" oninput="TripApp.jDraft(this)" placeholder="What happened? A highlight, a taste, a moment… Each save adds a new note."></textarea>'
-                 f'<div class="jthumbs mt-2">{thumbs}</div>'
+                 f'<div id="jpend" class="jthumbs mt-2"></div>'
                  f'<div class="d-flex gap-2 mt-2"><label class="btn btn-outline-secondary flex-fill">📷 Add photos'
                  f'<input type="file" accept="image/*" multiple hidden onchange="TripApp.addPhotos(this,\'{jd}\')"></label>'
                  f'<button type="button" class="btn btn-primary flex-fill" onclick="TripApp.saveJournal(\'{jd}\')">Save entry</button></div>'
@@ -816,8 +814,12 @@ def server(input, output, session):
                                   f'<a href="#" onclick="TripApp.jDel(\'{d}\',\'{nid}\');return false">delete</a>')
                         orig_box = (f'<div class="jorig" data-n="{nid}" hidden><b>Original:</b> {esc(orig).replace(chr(10), "<br>")}</div>'
                                     if ref and ref != orig else "")
+                        nph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""></span>' for r in n.get("photos", []))
+                        if not shown and nph:
+                            badge = ""
                         nh += (f'<div class="jnote"><div class="jnh"><span>{esc(n.get("lt", ""))} {badge}</span><span class="jna">{links}</span></div>'
-                               f'<div class="jtx" data-n="{nid}">{esc(shown).replace(chr(10), "<br>")}</div>{orig_box}</div>')
+                               f'<div class="jtx" data-n="{nid}">{esc(shown).replace(chr(10), "<br>")}</div>{orig_box}'
+                               f'{(chr(60) + "div class=" + chr(34) + "jthumbs" + chr(34) + ">" + nph + "</div>") if nph else ""}</div>')
                     h += (f'<div class="jent" style="--c:{CITY_COL.get(cbd.get(d, ""), "#888")}">'
                           f'<div class="ml" onclick="Shiny.setInputValue(\'jdate\',\'{d}\')"><b>{e.get("mood", "")} {fmt_day(d)}</b><span>{esc(cbd.get(d, ""))}</span></div>'
                           f'{nh}<div class="jthumbs">{ph}</div></div>')
