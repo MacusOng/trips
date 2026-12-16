@@ -278,3 +278,16 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .taskline > div.soon { border-left-color: #E0AF68; }
 
 .cadl { color: var(--muted); white-space: nowrap; }
+
+/* sights bar */
+.sightbar:empty { display: none; }
+.sightbar { background: var(--card); border-radius: 10px; padding: 8px 10px; margin: 6px 0; box-shadow: var(--shadow); }
+.sightbar .sbh { display: flex; justify-content: space-between; gap: 8px; font-size: .92rem; }
+.sightbar .sbh .ok { color: #3fa45b; font-weight: 700; } .sightbar .sbh .warn { color: #d99a1e; font-weight: 700; } .sightbar .sbh .bad { color: #d9534f; font-weight: 700; }
+.sightbar .sbar { position: relative; height: 12px; border-radius: 6px; background: rgba(127,127,127,.18); margin-top: 5px; overflow: hidden; }
+.sightbar .sbar .due { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(45deg, rgba(217,83,79,.28) 0 6px, transparent 6px 12px); }
+.sightbar .sbar .got { position: absolute; inset: 0 auto 0 0; border-radius: 6px; }
+.sightbar .sbar .got.ok { background: #3fa45b; } .sightbar .sbar .got.warn { background: #e0a93a; } .sightbar .sbar .got.bad { background: #d9534f; }
+.stops li.skipped { opacity: .5; } .stops li.skipped > div { text-decoration: line-through; }
+.stops .skp { font-size: .8rem; margin-left: 6px; }
+.adhocf { display: flex; gap: 6px; margin: 6px 0; }

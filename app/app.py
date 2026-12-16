@@ -269,10 +269,23 @@ def server(input, output, session):
             done = ticks.get(key, False)
             link = f' <a href="{gmaps(s["lat"], s["lon"])}" target="_blank">map ↗</a>' if "lat" in s else ""
             place = f'<div class="pl">{esc(s["place"])}{link}</div>' if "place" in s else ""
-            rows.append(f'<li class="{"done" if done else ""}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}">'
-                        f'<input type="checkbox" class="stk" {"checked" if done else ""} aria-label="Done" '
+            skip = done == "skip"
+            sight = s.get("sight", False)
+            sk = ""
+            if sight and today_view:
+                sk = (f' <a class="skp" href="#" onclick="TripApp.toggle(\'stops\',\'{key}\',false);return false">undo skip</a>' if skip else
+                      "" if done else f' <a class="skp" href="#" onclick="TripApp.toggle(\'stops\',\'{key}\',\'skip\');return false">skip</a>')
+            cls = "skipped" if skip else ("done" if done else "")
+            rows.append(f'<li class="{cls}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}>'
+                        f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
-                        f'<span class="tm">{esc(s["time"])}</span><div>{esc(s["text"])}{place}</div></li>')
+                        f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{esc(s["text"])}{place}{sk}</div></li>')
+        if today_view:
+            for aid, a in sorted((tstate("adhoc") or {}).items(), key=lambda kv: (kv[1] or {}).get("at", "")):
+                if a and a.get("date") == day["date"]:
+                    rows.append(f'<li class="done adhoc" data-sight=1 data-t="{esc(a.get("lt", ""))}" data-txt="{esc(a["text"])}">'
+                                f'<input type="checkbox" class="stk" checked onchange="TripApp.toggle(\'adhoc\',\'{aid}\',false)">'
+                                f'<span class="tm">{esc(a.get("lt", ""))}</span><div>🏛️ {esc(a["text"])} <span class="ms">· added on the go</span></div></li>')
         note = f'<div class="note">⚠ {esc(day["note"])}</div>' if day.get("note") else ""
         warns = "".join(warn_html(x) for x in transit_for(day["date"]))
         col = CITY_COL.get(day["city"], "#555")
@@ -287,8 +300,11 @@ def server(input, output, session):
             plink += (' <a class="passlink" href="#" onclick="TripApp.goBooks();return false">📚 Book shortlist</a>')
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
-                + ('<div id="nextup" class="nextup"></div>' if today_view else '')
-                + f'{plink}<ol class="stops">{"".join(rows)}</ol>{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')
+                + ('<div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
+                + f'{plink}<ol class="stops">{"".join(rows)}</ol>'
+                + (f'<div class="adhocf"><input id="adhoc_txt" class="form-control form-control-sm" placeholder="+ A sight I did on the fly (e.g. Hallgrímskirkja tower)">'
+                   f'<button type="button" class="btn btn-sm btn-outline-primary" onclick="TripApp.addAdhoc(\'{day["date"]}\')">Add</button></div>' if today_view else '')
+                + f'{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')
 
     async def send_map(div, day):
         pts = [dict(lat=s["lat"], lon=s["lon"], label=f'{s["time"]} {s["text"]}', place=s["place"])
@@ -468,6 +484,19 @@ def server(input, output, session):
                   f'{rows}</details>')
         return h
 
+    def skipped_html(t):
+        ticks = tstate("stops") or {}
+        items = []
+        for d in t["days"]:
+            for i, st in enumerate(d["stops"]):
+                if ticks.get(f'{d["date"]}_{i}') == "skip":
+                    items.append(f'<label class="ck ap" style="--f:{CITY_COL.get(d["city"], "#888")}"><span><b>{fmt_day(d["date"])}</b> · {esc(st["text"])}'
+                                 f' <a href="#" onclick="TripApp.toggle(\'stops\',\'{d["date"]}_{i}\',false);return false">un-skip</a></span></label>')
+        if not items:
+            return ""
+        return (f'<h5 class="mt-3">🧭 Skipped sights ({len(items)})</h5><div class="ms mb-1">Dropped on the day — tell me which to fit into a later day.</div>'
+                + "".join(items))
+
     def books_html(t, td, done):
         groups = t.get("books", [])
         if not groups:
@@ -575,7 +604,7 @@ def server(input, output, session):
         h += f'<details class="mt-3"><summary>Done ({len(closed)})</summary>' + "".join(check_item(c, True) for c in closed) + "</details>"
         legend = ('<div class="legend"><span style="color:#C0392B">■ before you fly</span> '
                   '<span style="color:#D68910">■ on-trip deadline</span> <span style="color:#2E7D5B">■ done</span></div>')
-        return ui.HTML(legend + h + apps_html(t, today_str(), done) + books_html(t, today_str(), done))
+        return ui.HTML(legend + h + apps_html(t, today_str(), done) + books_html(t, today_str(), done) + skipped_html(t))
 
     # ---------- Spend
     @reactive.effect

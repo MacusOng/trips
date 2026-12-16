@@ -278,7 +278,7 @@
     }
     del.eatsx = [...new Set([...(del.eatsx || []), ...(pd.eatsx || [])])];
     s.eatsx = s.eatsx || {}; s.eatsx[tid] = byId(s.eatsx[tid], p.eatsx, del.eatsx);
-    for (const k of ["checks", "stops", "pack", "eats"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    for (const k of ["checks", "stops", "pack", "eats", "adhoc"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     return s;
@@ -442,7 +442,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid,
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -459,7 +459,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "eatsx", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "adhoc", "eatsx", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -650,6 +650,13 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
       del.eatsx = [...new Set([...(del.eatsx || []), id])]; save(s);
     },
+    addAdhoc(d) {
+      const el = document.getElementById("adhoc_txt"), t = (el && el.value || "").trim(); if (!t) return;
+      const s = state(), tid = window.__tid, now = new Date();
+      s.adhoc = s.adhoc || {}; s.adhoc[tid] = s.adhoc[tid] || {};
+      s.adhoc[tid]["a" + now.getTime().toString(36)] = { date: d, text: t, lt: now.toTimeString().slice(0, 5), at: now.toISOString() };
+      el.value = ""; save(s);
+    },
     toggle(kind, id, on) {
       const s = state(), tid = window.__tid;
       s[kind] = s[kind] || {}; s[kind][tid] = s[kind][tid] || {}; s[kind][tid][id] = on; save(s);
@@ -809,12 +816,35 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     });
   });
   // next-up nudge on Today (a reminder, not a strict schedule)
+  // sights bar: ticked vs what the clock says should be done by now (30 min grace)
+  function sightBar() {
+    const box = document.getElementById("sightbar"); if (!box) return;
+    const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+    const lis = [...document.querySelectorAll("#today .stops li[data-sight]")];
+    const skipped = lis.filter(li => li.classList.contains("skipped")).length;
+    const live = lis.filter(li => !li.classList.contains("skipped"));
+    const done = live.filter(li => li.classList.contains("done")).length;
+    const behind = live.filter(li => {
+      if (li.classList.contains("done")) return false;
+      const m = (li.dataset.t || "").match(/(\d{1,2}):(\d{2})/); return m && (+m[1] * 60 + +m[2] + 30) < mins;
+    }).length;
+    const total = live.length; if (!total && !skipped) { box.innerHTML = ""; return; }
+    const pct = total ? Math.round(done / total * 100) : 100, due = total ? Math.min(100, Math.round((done + behind) / total * 100)) : 100;
+    const st = behind === 0 ? "ok" : behind === 1 ? "warn" : "bad";
+    const msg = behind === 0 ? (done === total ? "all done 🎉" : "on pace ✓") : `${behind} behind the clock`;
+    box.innerHTML = `<div class="sbh"><b>🏛️ Sights today ${done}/${total}</b><span class="${st}">${msg}</span></div>
+      <div class="sbar"><div class="due" style="width:${due}%"></div><div class="got ${st}" style="width:${pct}%"></div></div>
+      ${skipped ? `<div class="ms">⏭ ${skipped} skipped — listed in To-do</div>` : ""}`;
+  }
+  setInterval(sightBar, 60000);
+  $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(sightBar, 40); });
+
   function nextUp() {
     const box = document.getElementById("nextup"); if (!box) return;
     const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
     const items = [...document.querySelectorAll("#today .stops li")].map(li => {
       const m = (li.dataset.t || "").match(/(\d{1,2}):(\d{2})/);
-      return m ? { t: +m[1] * 60 + +m[2], hm: m[0], txt: li.dataset.txt, done: li.classList.contains("done") } : null;
+      return m ? { t: +m[1] * 60 + +m[2], hm: m[0], txt: li.dataset.txt, done: li.classList.contains("done") || li.classList.contains("skipped") } : null;
     }).filter(Boolean);
     const nxt = items.find(x => !x.done);
     const fmt = d => d >= 60 ? `${Math.floor(d / 60)} h ${d % 60} min` : `${d} min`;
