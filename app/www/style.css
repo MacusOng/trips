@@ -291,3 +291,8 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .stops li.skipped { opacity: .5; } .stops li.skipped > div { text-decoration: line-through; }
 .stops .skp { font-size: .8rem; margin-left: 6px; }
 .adhocf { display: flex; gap: 6px; margin: 6px 0; }
+
+/* move a stop */
+.stops li.movep { display: block; background: rgba(127,127,127,.1); border-radius: 8px; padding: 6px; margin: 2px 0 6px; }
+.movep .mvrow { display: flex; gap: 6px; flex-wrap: wrap; margin: 3px 0; }
+.movep .mvday { max-width: 60%; } .movep .mvtime { max-width: 35%; }

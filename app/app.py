@@ -261,11 +261,45 @@ def server(input, output, session):
         icon = {"flight": "🚨", "warn": "⚠️", "info": "ℹ️"}[x["level"]]
         return f'<div class="tw {x["level"]}">{icon} <b>{prefix}{esc(x["time"])}</b> {esc(x["text"])}</div>'
 
+    def _mins(t):
+        m = re.search(r"(\d{1,2}):(\d{2})", t or "")
+        return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+    def day_stops(day):
+        """This day's stops after your moves: (key, stop, moved_from) in display order."""
+        moves = tstate("moves") or {}
+        order = (tstate("order") or {}).get(day["date"]) or []
+        mine, incoming = [], []
+        for d in trip()["days"]:
+            for i, st in enumerate(d["stops"]):
+                k = f'{d["date"]}_{i}'
+                m = moves.get(k) or {}
+                tgt = m.get("date") or d["date"]
+                if tgt != day["date"]:
+                    continue
+                st2 = dict(st, time=m["time"]) if m.get("time") else st
+                (mine if d["date"] == day["date"] else incoming).append((k, st2, None if d["date"] == day["date"] else d["date"]))
+        seq = list(mine)
+        for item in incoming:   # moved in from another day: slot in by time, else at the end
+            t = _mins(item[1]["time"]); pos = len(seq)
+            if t is not None:
+                for j, (_, st, _) in enumerate(seq):
+                    tj = _mins(st["time"])
+                    if tj is not None and tj > t:
+                        pos = j; break
+            seq.insert(pos, item)
+        if order:               # your own ↑/↓ order wins for the stops it lists
+            rank = {k: n for n, k in enumerate(order)}
+            listed = sorted((x for x in seq if x[0] in rank), key=lambda x: rank[x[0]])
+            it = iter(listed)
+            seq = [next(it) if x[0] in rank else x for x in seq]
+        return seq
+
     def stop_list(day, today_view=False):
         ticks = tstate("stops")
         rows = []
-        for i, s in enumerate(day["stops"]):
-            key = f'{day["date"]}_{i}'
+        seq = day_stops(day)
+        for key, s, moved_from in seq:
             done = ticks.get(key, False)
             link = f' <a href="{gmaps(s["lat"], s["lon"])}" target="_blank">map ↗</a>' if "lat" in s else ""
             place = f'<div class="pl">{esc(s["place"])}{link}</div>' if "place" in s else ""
@@ -276,7 +310,10 @@ def server(input, output, session):
                 sk = (f' <a class="skp" href="#" onclick="TripApp.toggle(\'stops\',\'{key}\',false);return false">undo skip</a>' if skip else
                       "" if done else f' <a class="skp" href="#" onclick="TripApp.toggle(\'stops\',\'{key}\',\'skip\');return false">skip</a>')
             cls = "skipped" if skip else ("done" if done else "")
-            rows.append(f'<li class="{cls}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}>'
+            mv = (f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
+                  + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
+            sk += mv
+            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
                         f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{esc(s["text"])}{place}{sk}</div></li>')
@@ -289,8 +326,8 @@ def server(input, output, session):
         note = f'<div class="note">⚠ {esc(day["note"])}</div>' if day.get("note") else ""
         warns = "".join(warn_html(x) for x in transit_for(day["date"]))
         col = CITY_COL.get(day["city"], "#555")
-        left = sum(1 for i in range(len(day["stops"])) if not ticks.get(f'{day["date"]}_{i}'))
-        prog = f'<span class="prog">{len(day["stops"]) - left}/{len(day["stops"])} done</span>'
+        left = sum(1 for k, _, _ in seq if not ticks.get(k))
+        prog = f'<span class="prog">{len(seq) - left}/{len(seq)} done</span>'
         ride = trip().get("last_ride", {}).get(day["city"], "")
         ride = f'<div class="ride">🌙 {esc(ride)}</div>' if ride else ""
         has_bk = any(b["date"] == day["date"] for b in trip()["bookings"])
@@ -301,7 +338,7 @@ def server(input, output, session):
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
                 + ('<div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
-                + f'{plink}<ol class="stops">{"".join(rows)}</ol>'
+                + f'{plink}<ol class="stops" data-date="{day["date"]}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
                 + (f'<div class="adhocf"><input id="adhoc_txt" class="form-control form-control-sm" placeholder="+ A sight I did on the fly (e.g. Hallgrímskirkja tower)">'
                    f'<button type="button" class="btn btn-sm btn-outline-primary" onclick="TripApp.addAdhoc(\'{day["date"]}\')">Add</button></div>' if today_view else '')
                 + f'{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')

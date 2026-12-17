@@ -278,7 +278,7 @@
     }
     del.eatsx = [...new Set([...(del.eatsx || []), ...(pd.eatsx || [])])];
     s.eatsx = s.eatsx || {}; s.eatsx[tid] = byId(s.eatsx[tid], p.eatsx, del.eatsx);
-    for (const k of ["checks", "stops", "pack", "eats", "adhoc"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     return s;
@@ -442,7 +442,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid,
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -459,7 +459,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "adhoc", "eatsx", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "order", "eatsx", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -650,6 +650,43 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
       del.eatsx = [...new Set([...(del.eatsx || []), id])]; save(s);
     },
+    moveUI(key, d) {
+      const li = document.querySelector(`.stops li[data-k="${key}"]`); if (!li) return;
+      const old = li.parentNode.querySelector(".movep"); if (old) { old.remove(); if (old.dataset.for === key) return; }
+      const ol = li.closest("ol"), days = (ol.dataset.days || "").split(",").filter(Boolean);
+      const nice = x => new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+      const tm = (li.dataset.t || "").match(/\d{1,2}:\d{2}/);
+      const p = document.createElement("li"); p.className = "movep"; p.dataset.for = key;
+      p.innerHTML = `<div class="mvrow"><button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.moveStep('${key}',-1)">↑ earlier</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.moveStep('${key}',1)">↓ later</button></div>
+        <div class="mvrow"><select class="form-select form-select-sm mvday">${days.map(x => `<option value="${x}"${x === d ? " selected" : ""}>${nice(x)}</option>`).join("")}</select>
+        <input type="time" class="form-control form-control-sm mvtime" value="${tm ? tm[0].padStart(5, "0") : ""}"></div>
+        <div class="mvrow"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.moveSave('${key}')">Save</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.moveReset('${key}')">Back to original</button>
+        <button type="button" class="btn btn-sm btn-link" onclick="this.closest('.movep').remove()">Cancel</button></div>`;
+      li.after(p);
+    },
+    moveStep(key, dir) {
+      const li = document.querySelector(`.stops li[data-k="${key}"]`); if (!li) return;
+      const ol = li.closest("ol"), panel = ol.querySelector(".movep");
+      const sib = dir < 0 ? li.previousElementSibling : (panel && panel.nextElementSibling);
+      if (!sib || !sib.dataset.k) return;
+      if (dir < 0) sib.before(li); else sib.after(li);
+      li.after(panel);
+      const s = state(), tid = window.__tid; s.order = s.order || {}; s.order[tid] = s.order[tid] || {};
+      s.order[tid][ol.dataset.date] = [...ol.querySelectorAll("li[data-k]")].map(x => x.dataset.k);
+      mvReopen = key; save(s);
+    },
+    moveSave(key) {
+      const p = document.querySelector(`.movep[data-for="${key}"]`); if (!p) return;
+      const d = p.querySelector(".mvday").value, t = p.querySelector(".mvtime").value;
+      const s = state(), tid = window.__tid; s.moves = s.moves || {}; s.moves[tid] = s.moves[tid] || {};
+      s.moves[tid][key] = { date: d, time: t || "", at: new Date().toISOString() }; save(s);
+    },
+    moveReset(key) {
+      const s = state(), tid = window.__tid; s.moves = s.moves || {}; s.moves[tid] = s.moves[tid] || {};
+      s.moves[tid][key] = null; save(s);
+    },
     addAdhoc(d) {
       const el = document.getElementById("adhoc_txt"), t = (el && el.value || "").trim(); if (!t) return;
       const s = state(), tid = window.__tid, now = new Date();
@@ -838,6 +875,12 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
   }
   setInterval(sightBar, 60000);
   $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(sightBar, 40); });
+  let mvReopen = null;   // keep the move panel open while you nudge a stop ↑/↓
+  $(document).on("shiny:value", () => {
+    if (!mvReopen) return; const k = mvReopen;
+    setTimeout(() => { const li = document.querySelector(`.stops li[data-k="${k}"]`);
+      if (li && !li.parentNode.querySelector(".movep")) { window.TripApp.moveUI(k, li.closest("ol").dataset.date); mvReopen = null; } }, 60);
+  });
 
   function nextUp() {
     const box = document.getElementById("nextup"); if (!box) return;
