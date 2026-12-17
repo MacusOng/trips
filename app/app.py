@@ -223,12 +223,12 @@ def server(input, output, session):
             return e["cad"] * r.get("CAD", 0.67)
         return e["amt"] * r.get(e["cur"], 1)
 
-    def meter(label, spent, budget, sub=""):
+    def meter(label, spent, budget, sub="", cur="€"):
         pct = spent / budget * 100 if budget else 0
         cls = "ok" if pct < 90 else ("warn" if pct <= 100 else "over")
         left = budget - spent
-        tail = f"€{left:.0f} left" if left >= 0 else f"€{-left:.0f} over"
-        return (f'<div class="mt"><div class="ml"><b>{esc(label)}</b><span>€{spent:.0f} / €{budget:.0f} · {tail}</span></div>'
+        tail = f"{cur}{left:,.0f} left" if left >= 0 else f"{cur}{-left:,.0f} over"
+        return (f'<div class="mt"><div class="ml"><b>{esc(label)}</b><span>{cur}{spent:,.0f} / {cur}{budget:,.0f} · {tail}</span></div>'
                 f'<div class="meter {cls}"><i style="width:{min(pct, 100):.1f}%"></i></div>'
                 + (f'<div class="ms">{sub}</div>' if sub else "") + "</div>")
 
@@ -354,7 +354,18 @@ def server(input, output, session):
             bc = city_by_date()[td]
             todays = [e for e in tstate("expenses") if e["date"] == td]
             tg = daily_target(bc)
-            if tg:
+            bdg = t.get("budgets", {}).get(bc) or {}
+            if "cad_total" in bdg:
+                # one budget for the whole city stay → show the running total, not a per-day slice
+                cdays = sorted(d for d, c in city_by_date().items() if c == bc)
+                eur_per_cad = t["rates_to_eur"].get("CAD", 0.67)
+                so_far = sum((e["cad"] if e.get("cad") else to_eur(e) / eur_per_cad)
+                             for e in tstate("expenses") if e["date"] in cdays and counts_for(bc, e))
+                dn = cdays.index(td) + 1
+                pace = bdg["cad_total"] * dn / len(cdays)
+                out.append(meter(f"{bc} so far — whole stay ({len(cdays)} days)", so_far, bdg["cad_total"],
+                                 f"Day {dn} of {len(cdays)} · even pace would be CA${pace:,.0f} by tonight", cur="CA$"))
+            elif tg:
                 spent = sum(to_eur(e) for e in todays if counts_for(bc, e))
                 out.append(meter(f"Today in {bc} ({budget_label(bc)})", spent, tg))
             else:
