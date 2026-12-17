@@ -9,6 +9,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ITER = 600_000
 pw = os.environ["TRIP_PASS"].encode()
 out = ROOT / "app" / "trips"; out.mkdir(exist_ok=True)
+for g in sorted((ROOT / "private").glob("*.py")):   # regenerate trip JSON from its source first
+    subprocess.run([sys.executable, str(g)], check=True)
 for f in sorted((ROOT / "private").glob("*.json")):
     salt, iv = secrets.token_bytes(16), secrets.token_bytes(12)
     key = PBKDF2HMAC(hashes.SHA256(), 32, salt, ITER).derive(pw)

@@ -545,6 +545,14 @@ def server(input, output, session):
         return (f'<h5 class="mt-3">🧭 Skipped sights ({len(items)})</h5><div class="ms mb-1">Dropped on the day — tell me which to fit into a later day.</div>'
                 + "".join(items))
 
+    def bk_photos(g):
+        ph = g.get("photos") or []
+        if not ph:
+            return ""
+        return ('<div class="bkph">' + "".join(
+            f'<figure onclick="this.classList.toggle(\'big\')"><img src="{p["src"]}" alt=""><figcaption>{esc(p["cap"])}</figcaption></figure>'
+            for p in ph) + '</div>')
+
     def books_html(t, td, done):
         groups = t.get("books", [])
         if not groups:
@@ -565,7 +573,7 @@ def server(input, output, session):
             count = f'{n_ok}/{len(g["items"])} bought' if g["items"] else "shop only"
             h += (f'<details class="psec" id="books_{esc(g["city"])}" style="--c:{col}"{" open" if is_open else ""}>'
                   f'<summary><span><b>{esc(g["city"])}</b> · {esc(g["shop"])}</span><span class="pc">{count}</span></summary>'
-                  f'<div class="pnote">{esc(g["note"])}{(" <b>When:</b> " + when) if when else ""}</div>{rows}</details>')
+                  f'<div class="pnote">{esc(g["note"])}{(" <b>When:</b> " + when) if when else ""}</div>{rows}{bk_photos(g)}</details>')
         return h
 
     # ---------- Eats: places from Food expenses (+ added by hand), ticked off once reviewed on Google
