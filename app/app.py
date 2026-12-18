@@ -209,6 +209,8 @@ def server(input, output, session):
             return f"cash · €{b['eur_day']}/day"
         if "cad_total" in b:
             return f"CA${b['cad_total']:,} total"
+        if "eur_day" in b:
+            return f"€{b['eur_day']}/day"
         return ""
 
     def exp_city(e):
