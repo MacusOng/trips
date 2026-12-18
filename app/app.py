@@ -354,7 +354,7 @@ def server(input, output, session):
         addr = f'<div class="ad">{esc(b["addr"])}</div>' if b.get("addr") else ""
         return (f'<div class="bk"><div class="bc">{esc(b["cat"])}</div><div><b>{esc(b["title"])}</b>'
                 f'<div class="rf">{fmt_day(b["date"])} {esc(b["time"])} · <span class="mono">{esc(b["ref"])}</span></div>'
-                f'{addr}<a href="{gmaps(b["lat"], b["lon"])}" target="_blank">Open in Maps ↗</a></div></div>')
+                f'{addr}<a href="{gmaps(b["lat"], b["lon"])}" target="_blank">Open in Maps ↗</a>{bk_photos(b)}</div></div>')
 
     def check_item(c, done):
         col = FLAG.get(c.get("color", "blue"), "#555")
