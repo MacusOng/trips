@@ -304,3 +304,9 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .bkph figure figcaption { font-size: .7rem; opacity: .75; line-height: 1.2; margin-top: 2px; }
 .bkph figure.big { flex: 0 0 100%; cursor: zoom-out; }
 .bkph figure.big img { height: auto; object-fit: contain; }
+
+/* edit an expense */
+.exa { white-space: nowrap; } .exa a { margin: 0 3px; }
+.exedit td { background: rgba(127,127,127,.08); }
+.exf { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; font-size: .8rem; }
+.exf label { display: flex; flex-direction: column; gap: 2px; } .exf .w { grid-column: 1 / -1; }

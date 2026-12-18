@@ -786,7 +786,7 @@ def server(input, output, session):
             f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}{cad_line(e)}</td><td>{esc(e["cat"])}{(" · <b>" + esc(e["shop"]) + "</b>") if e.get("shop") else ""}<br><small>{esc(e.get("note", ""))}</small>'
             + (f' <a href="#" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\');return false">🧾</a>' if e.get("rid") else "")
             + '</td>'
-            f'<td>{e.get("pay","")}{" ✓" if e.get("sent") else ""}</td><td><a href="#" onclick="TripApp.delExpense({i});return false">✕</a></td></tr>'
+            f'<td>{e.get("pay","")}{" ✓" if e.get("sent") else ""}</td><td class="exa"><a href="#" onclick="TripApp.editExpense({i});return false" title="Edit">✎</a> <a href="#" onclick="TripApp.delExpense({i});return false" title="Delete">✕</a></td></tr>'
             for i, e in reversed(list(enumerate(ex))))
         unsent = sum(1 for e in ex if not e.get("sent"))
         h += (f'<div class="sendbox"><button type="button" class="btn btn-primary w-100" onclick="TripApp.sendLog()" '

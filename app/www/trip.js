@@ -262,7 +262,11 @@
     const byId = (loc, rem, dead) => {
       const m = new Map(); for (const x of rem || []) if (x.id) m.set(x.id, x);
       const out = []; const seen = new Set();
-      for (const x of loc || []) { if (x.id && dead.includes(x.id)) continue; out.push(x); if (x.id) seen.add(x.id); }
+      for (const x of loc || []) {
+        if (x.id && dead.includes(x.id)) continue;
+        const r = x.id && m.get(x.id);   // an edit made on another device wins if it's newer
+        out.push(r && (r.edited || "") > (x.edited || "") ? r : x); if (x.id) seen.add(x.id);
+      }
       for (const [id, x] of m) if (!seen.has(id) && !dead.includes(id)) out.push(x);
       return out.sort((a, b) => (a.date + (a.at || "")).localeCompare(b.date + (b.at || "")));
     };
@@ -702,6 +706,38 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const s = state(), tid = window.__tid;
       s.habits = s.habits || {}; s.habits[tid] = s.habits[tid] || {}; s.habits[tid][day] = s.habits[tid][day] || {};
       s.habits[tid][day][i] = on; save(s);
+    },
+    editExpense(i) {
+      const s = state(), tid = window.__tid, e = (s.expenses[tid] || [])[i]; if (!e) return;
+      const open = document.querySelector(".exedit"); if (open) { const was = open.dataset.i; open.remove(); if (was == i) return; }
+      const row = [...document.querySelectorAll("a[onclick^='TripApp.editExpense(']")].find(a => a.getAttribute("onclick").startsWith(`TripApp.editExpense(${i})`));
+      if (!row) return;
+      const opt = (list, v) => list.map(x => `<option${x === v ? " selected" : ""}>${x}</option>`).join("");
+      const q = v => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      const tr = document.createElement("tr"); tr.className = "exedit"; tr.dataset.i = i;
+      tr.innerHTML = `<td colspan="5"><div class="exf">
+        <label>Date<input type="date" class="form-control form-control-sm" data-f="date" value="${q(e.date)}"></label>
+        <label>Amount<input type="number" step="0.01" class="form-control form-control-sm" data-f="amt" value="${q(e.amt)}"></label>
+        <label>Currency<select class="form-select form-select-sm" data-f="cur">${opt(["EUR", "ISK", "CAD", "USD", "MYR"], e.cur)}</select></label>
+        <label>Type<select class="form-select form-select-sm" data-f="cat">${opt(["Food", "Transit", "Entry", "Souvenir", "Other"], e.cat)}</select></label>
+        <label>Paid<select class="form-select form-select-sm" data-f="pay">${opt(["Card", "Cash"], e.pay)}</select></label>
+        <label>Card CA$<input type="number" step="0.01" class="form-control form-control-sm" data-f="cad" value="${q(e.cad)}" placeholder="optional"></label>
+        <label class="w">Company / shop<input class="form-control form-control-sm" data-f="shop" value="${q(e.shop)}"></label>
+        <label class="w">Items / note<input class="form-control form-control-sm" data-f="note" value="${q(e.note)}"></label>
+        ${e.sent ? '<div class="ms w">Already sent to your tracker — fix that row in the sheet too.</div>' : ""}
+        <div class="w"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.saveExpense(${i})">Save</button>
+        <button type="button" class="btn btn-sm btn-link" onclick="this.closest('tr').remove()">Cancel</button></div></div></td>`;
+      row.closest("tr").after(tr);
+    },
+    saveExpense(i) {
+      const box = document.querySelector(`.exedit[data-i="${i}"]`); if (!box) return;
+      const s = state(), tid = window.__tid, e = (s.expenses[tid] || [])[i]; if (!e) return;
+      const v = f => box.querySelector(`[data-f="${f}"]`).value;
+      const amt = parseFloat(v("amt")); if (!(amt > 0)) { alert("Amount must be more than 0."); return; }
+      Object.assign(e, { date: v("date") || e.date, amt, cur: v("cur"), cat: v("cat"), pay: v("pay"),
+                         shop: v("shop").trim(), note: v("note").trim(), edited: new Date().toISOString() });
+      const cad = parseFloat(v("cad")); if (cad > 0) { if (cad !== e.cad) { e.cad = cad; e.cadset = "me"; } } else if (e.cadset === "me") { delete e.cad; delete e.cadset; }
+      save(s);
     },
     delExpense(i) {
       if (!confirm("Delete this expense?")) return;
