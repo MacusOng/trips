@@ -567,9 +567,21 @@ def server(input, output, session):
             iid, label, price = it[0], it[1], it[2]
             when = f' <span class="ms">· {esc(it[3])}</span>' if len(it) > 3 and it[3] else ""
             sign = "−" if price < 0 else ""
+            if iid in auto:
+                return (f'<label class="ck ap ccr" style="--f:#E4002B"><input type="checkbox" checked disabled>'
+                        f'<span>{esc(label)}{when} <span class="ms">· ✓ ticked on the day plan</span></span><b class="ccp">€{abs(price):.2f}</b></label>')
             return (f'<label class="ck ap ccr" style="--f:{"#C0392B" if extra else "#E4002B"}"><input type="checkbox" {"checked" if done.get(iid) else ""} '
                     f'onchange="TripApp.toggle(\'checks\',\'{iid}\',this.checked)">'
                     f'<span>{esc(label)}{when}</span><b class="ccp">{sign}€{abs(price):.2f}</b></label>')
+        # sights ticked as done on the day plan count too (place name → tracker item)
+        p2id = {v: k for k, v in (cc.get("links") or {}).items()}
+        ticks = tstate("stops") or {}
+        auto = set()
+        for d in t["days"]:
+            for i, st in enumerate(d["stops"]):
+                if st.get("sight") and st.get("place") in p2id and ticks.get(f'{d["date"]}_{i}') is True:
+                    auto.add(p2id[st["place"]])
+        done = dict(done, **{k: True for k in auto})
         allitems = cc["planned"] + cc.get("other", []) + cc.get("extras", [])
         used = sum(it[2] for it in allitems if done.get(it[0]))
         n_used = sum(1 for it in cc["planned"] + cc.get("other", []) if done.get(it[0]))
