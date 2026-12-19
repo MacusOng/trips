@@ -960,9 +960,22 @@ def server(input, output, session):
         if any(exp_city(e) == "Before trip" for e in ex):
             h += f'<div class="ms">Before the trip: €{sum(to_eur(e) for e in ex if exp_city(e) == "Before trip"):.0f} logged.</div>'
 
+        def src_badge(e):
+            if e.get("rid"):
+                return (f'<span class="src rc" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\')">'
+                        f'<span class="jth xs" data-rid="{esc(e["rid"])}"><img alt=""></span>🧾 receipt</span>')
+            if e.get("cadset") == "bank":
+                return '<span class="src bk">🏦 bank alert only</span>'
+            return '<span class="src mn">✍️ no receipt</span>'
+        n_rc = sum(1 for e in ex if e.get("rid"))
+        n_bk = sum(1 for e in ex if not e.get("rid") and e.get("cadset") == "bank")
+        n_mn = len(ex) - n_rc - n_bk
+        h += (f'<div class="srcsum"><span class="src rc">🧾 {n_rc} with receipt</span><span class="src bk">🏦 {n_bk} bank alert only</span>'
+              f'<span class="src mn">✍️ {n_mn} no receipt</span></div>'
+              '<div class="ms">Tap 🧾 to see the bill. To add a photo to an expense later: ✎ → Receipt photo.</div>')
         rows = "".join(
             f'<tr><td>{fmt_day(e["date"])}</td><td>{e["amt"]:g} {e["cur"]}{cad_line(e)}</td><td>{esc(e["cat"])}{(" · <b>" + esc(e["shop"]) + "</b>") if e.get("shop") else ""}<br><small>{esc(e.get("note", ""))}</small>'
-            + (f' <a href="#" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\');return false">🧾</a>' if e.get("rid") else "")
+            + f'<br>{src_badge(e)}'
             + '</td>'
             f'<td>{e.get("pay","")}{" ✓" if e.get("sent") else ""}</td><td class="exa"><a href="#" onclick="TripApp.editExpense({i});return false" title="Edit">✎</a> <a href="#" onclick="TripApp.delExpense({i});return false" title="Delete">✕</a></td></tr>'
             for i, e in reversed(list(enumerate(ex))))

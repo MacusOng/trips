@@ -730,14 +730,18 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
         <label>Card CA$<input type="number" step="0.01" class="form-control form-control-sm" data-f="cad" value="${q(e.cad)}" placeholder="optional"></label>
         <label class="w">Company / shop<input class="form-control form-control-sm" data-f="shop" value="${q(e.shop)}"></label>
         <label class="w">Items / note<input class="form-control form-control-sm" data-f="note" value="${q(e.note)}"></label>
+        <label class="w">Receipt photo ${e.rid ? "(replaces the current one)" : "(optional)"}<input type="file" accept="image/*" class="form-control form-control-sm" data-f="rcpt"></label>
         ${e.sent ? '<div class="ms w">Already sent to your tracker — fix that row in the sheet too.</div>' : ""}
         <div class="w"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.saveExpense(${i})">Save</button>
         <button type="button" class="btn btn-sm btn-link" onclick="this.closest('tr').remove()">Cancel</button></div></div></td>`;
       row.closest("tr").after(tr);
     },
-    saveExpense(i) {
+    async saveExpense(i) {
       const box = document.querySelector(`.exedit[data-i="${i}"]`); if (!box) return;
+      const f0 = box.querySelector('[data-f="rcpt"]'), file = f0 && f0.files && f0.files[0];
+      const newRid = file ? await savePhoto(file, 1600) : "";
       const s = state(), tid = window.__tid, e = (s.expenses[tid] || [])[i]; if (!e) return;
+      if (newRid) e.rid = newRid;
       const v = f => box.querySelector(`[data-f="${f}"]`).value;
       const amt = parseFloat(v("amt")); if (!(amt > 0)) { alert("Amount must be more than 0."); return; }
       Object.assign(e, { date: v("date") || e.date, amt, cur: v("cur"), cat: v("cat"), pay: v("pay"),

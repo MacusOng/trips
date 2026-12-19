@@ -343,3 +343,12 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .tml small { color: var(--muted); }
 .tml b { font-variant-numeric: tabular-nums; }
 .tml > small:last-child { width: 36px; text-align: right; }
+
+/* receipt / source badges on expenses */
+.srcsum { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.src { display: inline-flex; align-items: center; gap: 4px; font-size: .75rem; padding: 1px 8px; border-radius: 999px; margin-top: 3px; white-space: nowrap; }
+.src.rc { background: rgba(76,154,42,.18); color: var(--ok, #4C9A2A); cursor: pointer; }
+.src.bk { background: rgba(46,134,171,.18); color: #2E86AB; }
+.src.mn { background: rgba(149,165,166,.2); color: var(--muted); }
+.jth.xs { width: 22px; height: 22px; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; }
+.jth.xs img { width: 100%; height: 100%; object-fit: cover; }
