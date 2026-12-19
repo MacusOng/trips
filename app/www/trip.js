@@ -351,6 +351,11 @@
 
   window.TripApp = {
     tm(k, v) { Shiny.setInputValue("tm_" + k, v, { priority: "event" }); },
+    tmCat(c) {   // tap a treemap tile / legend row → its items (tap again to close)
+      const cur = window.__tmCat || ""; const nx = c && c !== cur ? c : "";
+      window.__tmCat = nx; window.__tmScroll = !!nx;
+      Shiny.setInputValue("tm_cat", nx, { priority: "event" });
+    },
     async ppUnlock() {
       const p1 = (document.getElementById("pp1") || {}).value || "", p2el = document.getElementById("pp2"), msg = document.getElementById("ppmsg");
       if (p1.length < 6) { msg.textContent = "Use at least 6 characters."; return; }
@@ -922,6 +927,8 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
   setInterval(sightBar, 60000);
   $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(sightBar, 40); });
   // keep chosen <details data-keep> panels open across re-renders (e.g. ticking inside the City Card tracker)
+  $(document).on("shiny:value", e => { if (e.name === "spend" && window.__tmScroll) setTimeout(() => {
+    const d = document.querySelector(".tmdrill"); if (d) { d.scrollIntoView({ behavior: "smooth", block: "start" }); window.__tmScroll = false; } }, 60); });
   const keepOpen = new Set();
   document.addEventListener("toggle", e => { const d = e.target; if (!d.dataset || !d.dataset.keep) return;
     if (d.open) keepOpen.add(d.dataset.keep); else keepOpen.delete(d.dataset.keep); }, true);

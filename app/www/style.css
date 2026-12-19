@@ -352,3 +352,23 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .src.mn { background: rgba(149,165,166,.2); color: var(--muted); }
 .jth.xs { width: 22px; height: 22px; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; }
 .jth.xs img { width: 100%; height: 100%; object-fit: cover; }
+
+/* treemap drill-down */
+.tmt { cursor: pointer; transition: opacity .15s; }
+.tmt.dim { opacity: .35; }
+.tmt.on { box-shadow: inset 0 0 0 3px #fff; }
+.tml { cursor: pointer; }
+.tml em { font-style: normal; color: var(--muted); margin-left: 4px; }
+.tml.on { background: rgba(127,127,127,.12); }
+.tmdrill { margin-top: 10px; border-left: 4px solid var(--c); border-radius: 8px; background: rgba(127,127,127,.08); padding: 6px 10px; scroll-margin-top: 96px; }
+.tmdh { display: flex; align-items: center; gap: 8px; padding: 4px 0 6px; border-bottom: 1px solid var(--line, #444); }
+.tmdh b { flex: 1; }
+.tmdh span { color: var(--muted); font-size: .85rem; }
+.tmdh a { text-decoration: none; font-size: 1rem; padding: 0 4px; }
+.tmi2 { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line, #3333); }
+.tmi2 > div:first-child { flex: 1; min-width: 0; }
+.tmi2 > div:first-child b { display: block; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmi2 small { display: block; color: var(--muted); font-size: .75rem; }
+.tmamt { text-align: right; font-variant-numeric: tabular-nums; }
+.tmamt b { display: block; }
+.tmi2 .src { margin-top: 0; }

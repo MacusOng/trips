@@ -855,6 +855,7 @@ def server(input, output, session):
         if not sel or tot <= 0:
             return f'<h5 class="mt-3">Where the money went</h5>{ctrl}{nav}<div class="pnote">Nothing logged here yet.</div>'
         items = sorted(bycat.items(), key=lambda kv: -kv[1])
+        pick = getin("tm_cat") or ""
         tiles = []
         for k, x, y, w, h in squarify(items):
             v = bycat[k]; pct = v / tot * 100; col = CAT_COL.get(k, "#95A5A6")
@@ -867,13 +868,30 @@ def server(input, output, session):
                 inner = f'<span class="tmi">{ic}</span>'
             else:
                 inner = ""
-            tiles.append(f'<div class="tmt" style="left:{x:.2f}%;top:{y:.2f}%;width:{w:.2f}%;height:{h:.2f}%;--c:{col}" '
-                         f'title="{esc(k)}: {fmt(v)} ({pct:.0f}%)">{inner}</div>')
-        legend = "".join(f'<div class="tml"><i style="background:{CAT_COL.get(k, "#95A5A6")}"></i><span>{CAT_ICON.get(k, "•")} {esc(k)} '
-                         f'<small>· {cnt[k]}</small></span><b>{fmt(v)}</b><small>{v / tot * 100:.0f}%</small></div>' for k, v in items)
+            dim = " dim" if pick and pick != k else (" on" if pick == k else "")
+            tiles.append(f'<div class="tmt{dim}" style="left:{x:.2f}%;top:{y:.2f}%;width:{w:.2f}%;height:{h:.2f}%;--c:{col}" '
+                         f'title="{esc(k)}: {fmt(v)} ({pct:.0f}%)" onclick="TripApp.tmCat(\'{esc(k)}\')">{inner}</div>')
+        legend = "".join(f'<div class="tml{" on" if pick == k else ""}" onclick="TripApp.tmCat(\'{esc(k)}\')"><i style="background:{CAT_COL.get(k, "#95A5A6")}"></i><span>{CAT_ICON.get(k, "•")} {esc(k)} '
+                         f'<small>· {cnt[k]}</small></span><b>{fmt(v)}</b><small>{v / tot * 100:.0f}%</small><em>›</em></div>' for k, v in items)
+        drill = ""
+        if pick:
+            its = sorted([e for e in sel if (e.get("cat") or "Other") == pick], key=lambda e: (e["date"], e.get("at", "")), reverse=True)
+            sub = sum(to_cur(e, cur) for e in its)
+            rows_ = []
+            for e in its:
+                rc = (f'<span class="src rc" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\')"><span class="jth xs" data-rid="{esc(e["rid"])}"><img alt=""></span>🧾</span>'
+                      if e.get("rid") else ('<span class="src bk">🏦</span>' if e.get("cadset") == "bank" else '<span class="src mn">✍️</span>'))
+                orig = "" if e["cur"] == cur else f'<small>{e["amt"]:g} {esc(e["cur"])}</small>'
+                rows_.append(f'<div class="tmi2"><div><b>{esc(e.get("shop") or e.get("note") or "—")}</b>'
+                             f'<small>{fmt_day(e["date"])}{(" · " + esc(e["note"])) if e.get("shop") and e.get("note") else ""}</small></div>'
+                             f'<div class="tmamt"><b>{fmt(to_cur(e, cur))}</b>{orig}</div>{rc}</div>')
+            body = "".join(rows_) if rows_ else '<div class="pnote">Nothing in this category for this view.</div>'
+            drill = (f'<div class="tmdrill" style="--c:{CAT_COL.get(pick, "#95A5A6")}"><div class="tmdh"><b>{CAT_ICON.get(pick, "•")} {esc(pick)}</b>'
+                     f'<span>{len(its)} item{"s" if len(its) != 1 else ""} · {fmt(sub)}</span>'
+                     f'<a href="#" onclick="TripApp.tmCat(\'\');return false">✕</a></div>{body}</div>')
         return (f'<h5 class="mt-3">Where the money went</h5>{ctrl}{nav}'
-                f'<div class="tmtot">{fmt(tot)} <small>total · {len(sel)} expenses</small></div>'
-                f'<div class="tmap">{"".join(tiles)}</div><div class="tmleg">{legend}</div>{note}')
+                f'<div class="tmtot">{fmt(tot)} <small>total · {len(sel)} expenses · tap a tile to see its items</small></div>'
+                f'<div class="tmap">{"".join(tiles)}</div>{drill}<div class="tmleg">{legend}</div>{note}')
 
     @render.ui
     def spend():
