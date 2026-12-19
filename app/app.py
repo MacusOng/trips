@@ -409,6 +409,9 @@ def server(input, output, session):
                 out.append(meter(f"Today in {bc} ({budget_label(bc)})", spent, tg))
             else:
                 out.append(f'<div class="ms">Today in {esc(bc)}: €{sum(to_eur(e) for e in todays):.0f} spent · no budget set</div>')
+        cc = t.get("citycard")
+        if cc and cc["show_from"] <= td <= cc["show_to"]:
+            out.append(citycard_html(t, tstate("checks"), where="t"))
         tmr = (date.fromisoformat(td) + timedelta(days=1)).isoformat()
         for x in transit_for(tmr):
             if x["level"] in ("flight", "warn"):
@@ -555,6 +558,42 @@ def server(input, output, session):
             f'<figure onclick="this.classList.toggle(\'big\')"><img src="{p["src"]}" alt=""><figcaption>{esc(p["cap"])}</figcaption></figure>'
             for p in ph) + '</div>')
 
+    def citycard_html(t, done, open_=False, where="p"):
+        cc = t.get("citycard")
+        if not cc:
+            return ""
+        paid = cc["paid"]
+        def row(it, extra=False):
+            iid, label, price = it[0], it[1], it[2]
+            when = f' <span class="ms">· {esc(it[3])}</span>' if len(it) > 3 and it[3] else ""
+            sign = "−" if price < 0 else ""
+            return (f'<label class="ck ap ccr" style="--f:{"#C0392B" if extra else "#E4002B"}"><input type="checkbox" {"checked" if done.get(iid) else ""} '
+                    f'onchange="TripApp.toggle(\'checks\',\'{iid}\',this.checked)">'
+                    f'<span>{esc(label)}{when}</span><b class="ccp">{sign}€{abs(price):.2f}</b></label>')
+        allitems = cc["planned"] + cc.get("other", []) + cc.get("extras", [])
+        used = sum(it[2] for it in allitems if done.get(it[0]))
+        n_used = sum(1 for it in cc["planned"] + cc.get("other", []) if done.get(it[0]))
+        planned_total = sum(it[2] for it in cc["planned"])
+        pct = used / paid * 100 if paid else 0
+        diff = used - paid
+        status = (f'<b class="ccok">€{diff:,.2f} saved ✓</b>' if diff >= 0 else f'€{-diff:,.2f} to break even')
+        bar_cls = "ok" if diff >= 0 else ("warn" if pct >= 60 else "over")
+        n_other = sum(1 for it in cc.get("other", []) if done.get(it[0]))
+        n_x = sum(1 for it in cc.get("extras", []) if done.get(it[0]))
+        head = (f'<div class="mt"><div class="ml"><b>🎫 City Card value</b><span>€{used:,.2f} used / €{paid:,.0f} paid · {status}</span></div>'
+                f'<div class="meter {bar_cls}"><i style="width:{min(pct, 100):.1f}%"></i></div>'
+                f'<div class="ms">{n_used} used · if you do the whole plan: €{planned_total:,.2f} → €{planned_total - paid:,.2f} saved · '
+                f'paid {esc(cc.get("paid_home", ""))} · card ends {esc(cc.get("ends", ""))}</div></div>')
+        body = ('<div class="pnote">Tick a place once the card is scanned there; value = the regular adult price printed in the card brochure.</div>'
+                + "".join(row(it) for it in cc["planned"])
+                + f'<details class="ccsub" data-keep="cco_{where}"><summary>Other places on the card ({n_other} used)</summary>'
+                + "".join(row(it) for it in cc.get("other", [])) + '</details>'
+                + f'<details class="ccsub" data-keep="ccx_{where}"><summary>Paid on top — subtracts ({n_x})</summary>'
+                + "".join(row(it, True) for it in cc.get("extras", [])) + '</details>')
+        return (f'<details class="psec cc" data-keep="cc_{where}" style="--c:#E4002B"{" open" if open_ else ""}>'
+                f'<summary><span><b>{esc(cc["name"])}</b></span><span class="pc">€{used:,.0f}/€{paid:,.0f}</span></summary>'
+                f'{head}{body}</details>')
+
     def books_html(t, td, done):
         groups = t.get("books", [])
         if not groups:
@@ -662,7 +701,7 @@ def server(input, output, session):
         h += f'<details class="mt-3"><summary>Done ({len(closed)})</summary>' + "".join(check_item(c, True) for c in closed) + "</details>"
         legend = ('<div class="legend"><span style="color:#C0392B">■ before you fly</span> '
                   '<span style="color:#D68910">■ on-trip deadline</span> <span style="color:#2E7D5B">■ done</span></div>')
-        return ui.HTML(legend + h + apps_html(t, today_str(), done) + books_html(t, today_str(), done) + skipped_html(t))
+        return ui.HTML(legend + h + citycard_html(t, done) + apps_html(t, today_str(), done) + books_html(t, today_str(), done) + skipped_html(t))
 
     # ---------- Spend
     @reactive.effect

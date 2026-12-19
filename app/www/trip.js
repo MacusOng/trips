@@ -911,6 +911,12 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
   }
   setInterval(sightBar, 60000);
   $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(sightBar, 40); });
+  // keep chosen <details data-keep> panels open across re-renders (e.g. ticking inside the City Card tracker)
+  const keepOpen = new Set();
+  document.addEventListener("toggle", e => { const d = e.target; if (!d.dataset || !d.dataset.keep) return;
+    if (d.open) keepOpen.add(d.dataset.keep); else keepOpen.delete(d.dataset.keep); }, true);
+  $(document).on("shiny:value", () => setTimeout(() => keepOpen.forEach(k => {
+    const d = document.querySelector(`details[data-keep="${k}"]`); if (d && !d.open) d.open = true; }), 30));
   let mvReopen = null;   // keep the move panel open while you nudge a stop ↑/↓
   $(document).on("shiny:value", () => {
     if (!mvReopen) return; const k = mvReopen;
