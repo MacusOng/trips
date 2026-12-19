@@ -96,10 +96,15 @@
 
   // ---------- receipts: photo -> on-device OCR (Tesseract, loaded on first use) -> prefill the form
   const CITY_CUR = { "Reykjavík": "ISK", "Amsterdam": "EUR", "Berlin": "EUR", "Potsdam": "EUR", "Vancouver": "CAD", "Penang": "MYR" };
-  const CAT_HINTS = [[/bónus|krónan|albert heijn|\bah\b|jumbo|lidl|aldi|rewe|edeka|netto|penny|kaufland|spar|bäcker|bakker|café|cafe|restaurant|imbiss|kebab|pizza|coffee|kaffi|glühwein|starbucks|burger|mcdonald|kfc|subway|tim hortons|wendy|domino|döner|falafel|snack|frites|bakery|bistro|grill|sushi|ramen|noodle|kopitiam|mamak/i, "Food"],
-    [/\bns\b|gvb|bvg|\bdb\b|deutsche bahn|strætó|flybus|ov-?chip|ticket|fahrkarte|taxi|uber|bolt/i, "Transit"],
-    [/museum|museu|eintritt|entree|admission|zoo|artis|palace|schloss|tour/i, "Entry"],
-    [/souvenir|gift|jellycat|ampelmann|kadewe|book|buch|boek|penninn/i, "Souvenir"]];
+  const CAT_HINTS = [[/penninn|eymundsson|book|buch|boek|bücher|boekhandel|dussmann|athenaeum|american book|stationery|papeterie|schreibwaren/i, "Books & stationery"],
+    [/hostel|clink|generator|a&o|agoda|booking\.com|hotel|airbnb|bunk/i, "Lodging"],
+    [/city ?card|museumkaart|welcome ?card|museum ?pass|72 ?h|48 ?h|24 ?h pass/i, "Passes"],
+    [/baggage|luggage|bag fee|atm fee|service fee|surcharge/i, "Fees / baggage"],
+    [/bónus|bonus|krónan|kronan|albert heijn|\bah\b|jumbo|lidl|aldi|rewe|edeka|netto|penny|kaufland|spar|dirk|coop|10-11|1011|grocer|supermarket|supermarkt/i, "Groceries"],
+    [/bäcker|bakker|café|cafe|caphe|restaurant|imbiss|kebab|pizza|coffee|kaffi|glühwein|burger|mcdonald|kfc|subway|tim hortons|wendy|domino|döner|falafel|snack|frites|bakery|bistro|grill|sushi|ramen|noodle|kopitiam|mamak|barinn|pylsur|kitchen/i, "Eating out"],
+    [/\bns\b|gvb|bvg|\bdb\b|deutsche bahn|strætó|flybus|ov-?chip|fahrkarte|taxi|uber|bolt|schiphol/i, "Transit"],
+    [/museum|museu|eintritt|entree|admission|zoo|artis|palace|schloss|tour|ticket/i, "Entry"],
+    [/souvenir|gift|jellycat|ampelmann|kadewe|magnet|mug|t-?shirt/i, "Souvenir"]];
   let ocrWorker = null, pendingRid = "";
   const ocrBase = () => { try { return new URL("ocr/", parent.location.href).href; } catch (e) { return new URL("../ocr/", location.href).href; } };
   function loadScript(src) { return new Promise((ok, no) => { const t = document.createElement("script"); t.src = src; t.onload = ok; t.onerror = no; document.head.appendChild(t); }); }
@@ -345,6 +350,7 @@
   document.addEventListener("shown.bs.tab", e => { if (e.target && e.target.dataset && e.target.dataset.value === "passes") renderPasses(); });
 
   window.TripApp = {
+    tm(k, v) { Shiny.setInputValue("tm_" + k, v, { priority: "event" }); },
     async ppUnlock() {
       const p1 = (document.getElementById("pp1") || {}).value || "", p2el = document.getElementById("pp2"), msg = document.getElementById("ppmsg");
       if (p1.length < 6) { msg.textContent = "Use at least 6 characters."; return; }
@@ -719,7 +725,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
         <label>Date<input type="date" class="form-control form-control-sm" data-f="date" value="${q(e.date)}"></label>
         <label>Amount<input type="number" step="0.01" class="form-control form-control-sm" data-f="amt" value="${q(e.amt)}"></label>
         <label>Currency<select class="form-select form-select-sm" data-f="cur">${opt(["EUR", "ISK", "CAD", "USD", "MYR"], e.cur)}</select></label>
-        <label>Type<select class="form-select form-select-sm" data-f="cat">${opt(["Food", "Transit", "Entry", "Souvenir", "Other"], e.cat)}</select></label>
+        <label>Type<select class="form-select form-select-sm" data-f="cat">${opt(["Groceries", "Eating out", "Transit", "Entry", "Passes", "Lodging", "Books & stationery", "Souvenir", "Fees / baggage", "Other"].concat(["Groceries", "Eating out", "Transit", "Entry", "Passes", "Lodging", "Books & stationery", "Souvenir", "Fees / baggage", "Other"].includes(e.cat) ? [] : [e.cat]), e.cat)}</select></label>
         <label>Paid<select class="form-select form-select-sm" data-f="pay">${opt(["Card", "Cash"], e.pay)}</select></label>
         <label>Card CA$<input type="number" step="0.01" class="form-control form-control-sm" data-f="cad" value="${q(e.cad)}" placeholder="optional"></label>
         <label class="w">Company / shop<input class="form-control form-control-sm" data-f="shop" value="${q(e.shop)}"></label>

@@ -321,3 +321,25 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .psec.cc .ml { flex-direction: column; align-items: flex-start; gap: 2px; }
 .ck.ccr input:checked + span { text-decoration: none; color: var(--ink); }
 .ck.ccr input:checked ~ .ccp { color: var(--ok); }
+
+/* spending treemap */
+.tmctrl { display: flex; justify-content: space-between; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.tmnav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.tmnav b { flex: 1; text-align: center; }
+.tmchips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.tmtot { font-size: 1.3rem; font-weight: 700; margin: 4px 0; }
+.tmtot small { font-size: .8rem; font-weight: 400; color: var(--muted); }
+.tmap { position: relative; width: 100%; height: 260px; border-radius: 10px; overflow: hidden; background: var(--card, #f3f3f3); }
+.tmt { position: absolute; box-sizing: border-box; border: 2px solid var(--bg, #fff); background: var(--c); color: #fff;
+       display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 2px; overflow: hidden;
+       line-height: 1.15; font-size: .8rem; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.tmt b { font-size: .82rem; }
+.tmt small { opacity: .9; font-size: .72rem; }
+.tmi { font-size: 1.05rem; }
+.tmleg { margin-top: 8px; }
+.tml { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line, #eee); font-size: .9rem; }
+.tml i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.tml span { flex: 1; }
+.tml small { color: var(--muted); }
+.tml b { font-variant-numeric: tabular-nums; }
+.tml > small:last-child { width: 36px; text-align: right; }

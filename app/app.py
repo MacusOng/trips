@@ -17,6 +17,51 @@ ENC = {p.stem.replace(".enc", ""): json.loads(p.read_text()) for p in sorted((HE
 
 CITY_COL = {"Vancouver": "#3C5A8A", "Reykjavík": "#1B6E8C", "Amsterdam": "#CF5A26", "Berlin": "#96701A",
             "Potsdam": "#96701A", "Penang": "#2E7D5B"}
+# spending categories (order = dropdown order) and their treemap colours
+CATS = ["Groceries", "Eating out", "Transit", "Entry", "Passes", "Lodging", "Books & stationery", "Souvenir", "Fees / baggage", "Other"]
+CAT_COL = {"Groceries": "#4C9A2A", "Eating out": "#E07B39", "Transit": "#2E86AB", "Entry": "#8E44AD", "Passes": "#C0392B",
+           "Lodging": "#34495E", "Books & stationery": "#B8860B", "Souvenir": "#D6457F", "Fees / baggage": "#6C7A89",
+           "Other": "#95A5A6", "Food": "#C9A227"}
+CAT_ICON = {"Groceries": "🛒", "Eating out": "🍽️", "Transit": "🚆", "Entry": "🎟️", "Passes": "🎫", "Lodging": "🛏️",
+            "Books & stationery": "📚", "Souvenir": "🎁", "Fees / baggage": "🧳", "Other": "•", "Food": "🍴"}
+CITY_CUR = {"Reykjavík": "ISK", "Amsterdam": "EUR", "Antwerp": "EUR", "Rotterdam": "EUR", "Berlin": "EUR", "Potsdam": "EUR",
+            "Vancouver": "CAD", "Penang": "MYR"}
+CUR_SYM = {"EUR": "€", "ISK": "kr ", "CAD": "CA$", "MYR": "RM ", "USD": "US$"}
+
+
+def squarify(items, x=0.0, y=0.0, w=100.0, h=100.0):
+    """items: [(key, value)] sorted desc → [(key, x, y, w, h)] in the same units (squarified treemap)."""
+    items = [(k, v) for k, v in items if v > 0]
+    total = sum(v for _, v in items)
+    if not items or total <= 0:
+        return []
+    scale = w * h / total
+    rest = [(k, v * scale) for k, v in items]
+    out = []
+    def worst(row, side):
+        s_ = sum(a for _, a in row)
+        return max(max(side * side * a / (s_ * s_), (s_ * s_) / (side * side * a)) for _, a in row)
+    while rest:
+        side = min(w, h)
+        row = [rest[0]]
+        i = 1
+        while i < len(rest) and worst(row + [rest[i]], side) <= worst(row, side):
+            row.append(rest[i]); i += 1
+        rest = rest[i:]
+        s_ = sum(a for _, a in row)
+        if w >= h:          # lay the row as a column on the left
+            cw = s_ / h; cy = y
+            for k, a in row:
+                ch = a / cw; out.append((k, x, cy, cw, ch)); cy += ch
+            x += cw; w -= cw
+        else:               # lay the row along the top
+            rh = s_ / w; cx = x
+            for k, a in row:
+                cw2 = a / rh; out.append((k, cx, y, cw2, rh)); cx += cw2
+            y += rh; h -= rh
+    return out
+
+
 # city centres for the weather card (not private)
 CITY_LL = {"Vancouver": (49.2827, -123.1207), "Reykjavík": (64.1466, -21.9426), "Amsterdam": (52.3676, 4.9041),
            "Berlin": (52.5200, 13.4050), "Potsdam": (52.3906, 13.0645), "Penang": (5.4141, 100.3288)}
@@ -65,7 +110,7 @@ app_ui = ui.page_fluid(
                              '<span id="paste_msg" class="small muted ms-2"></span></details>'),
                      ui.row(ui.column(5, ui.input_numeric("amt", "Amount", None, min=0, step=0.5)),
                             ui.column(3, ui.input_select("cur", "Cur", ["EUR", "ISK", "CAD", "USD", "MYR"])),
-                            ui.column(4, ui.input_select("cat", "Type", ["Food", "Transit", "Entry", "Souvenir", "Other"]))),
+                            ui.column(4, ui.input_select("cat", "Type", CATS))),
                      ui.row(ui.column(7, ui.input_text("shop", None, placeholder="Company / shop")),
                             ui.column(5, ui.input_date("exdate", None, format="d M"))),
                      ui.input_text("note", None, placeholder="What did you buy? e.g. hot dog + Coke"),
@@ -644,7 +689,7 @@ def server(input, output, session):
         st = tstate("eats") or {}
         places, unnamed = {}, 0
         for e in ex:
-            if e.get("cat") != "Food":
+            if e.get("cat") not in ("Food", "Eating out"):
                 continue
             nm = (e.get("shop") or e.get("note") or "").strip()
             if not nm:
@@ -685,10 +730,10 @@ def server(input, output, session):
 
         n_all = len(todo) + len(done)
         h = (f'<div class="eatsum"><b>🍽 {len(done)} of {n_all} reviewed</b>'
-             f'<div class="ms">Places come from your Food expenses (the company name, or the note if no company). Open one in Google Maps, write your review there, then tick it.</div></div>')
+             f'<div class="ms">Places come from your Eating out expenses (the company name, or the note if no company). Open one in Google Maps, write your review there, then tick it.</div></div>')
         h += '<h5 class="mt-2">To review</h5>' + ("".join(card(p, "") for p in todo) or '<p class="muted">All caught up 🎉</p>')
         if unnamed:
-            h += f'<div class="ms">{unnamed} Food expense{"s" if unnamed > 1 else ""} with no place name — add the company in the Spend tab to list it here.</div>'
+            h += f'<div class="ms">{unnamed} Eating out expense{"s" if unnamed > 1 else ""} with no place name — add the company in the Spend tab to list it here.</div>'
         h += ('<div class="card p-3 mt-3"><b>Add a place by hand</b><div class="ms">For a meal you paid by card and didn\'t log, or any place you want to review.</div>'
               '<input id="eat_name" class="form-control mt-2" placeholder="Place name, e.g. Kaffi Vínyl">'
               f'<input id="eat_date" type="date" class="form-control mt-2" value="{today_str()}">'
@@ -748,6 +793,88 @@ def server(input, output, session):
         r = f"{rate:.5f}" if rate < 0.1 else f"{rate:.4f}"
         return f'<br><small class="cadl">CA${c:.2f} card · 1 {esc(e["cur"])} = {r}</small>'
 
+
+    def to_cad(e):
+        if e.get("cur") == "CAD":
+            return e["amt"]
+        if e.get("cad"):
+            return e["cad"]
+        return to_eur(e) / trip()["rates_to_eur"].get("CAD", 0.67)
+
+    def to_cur(e, cur):
+        if e.get("cur") == cur:
+            return e["amt"]
+        if cur == "CAD":
+            return to_cad(e)
+        return to_eur(e) / trip()["rates_to_eur"].get(cur, 1)
+
+    def treemap_html(ex, td):
+        cbd = city_by_date()
+        scope = getin("tm_scope") or "day"
+        want_local = (getin("tm_cur") or "CAD") == "local"
+        days = sorted({e["date"] for e in ex})
+        cities = list(dict.fromkeys(exp_city(e) for e in sorted(ex, key=lambda e: e["date"])))
+        if scope == "day":
+            day = getin("tm_day") or (td if td in days else (days[-1] if days else td))
+            sel = [e for e in ex if e["date"] == day]
+            city = cbd.get(day, "")
+            i = days.index(day) if day in days else -1
+            prev_d = days[i - 1] if i > 0 else (days[-1] if i == -1 and days else "")
+            next_d = days[i + 1] if 0 <= i < len(days) - 1 else ""
+            nav = (f'<div class="tmnav"><button class="btn btn-sm btn-outline-secondary" {"disabled" if not prev_d else ""} onclick="TripApp.tm(\'day\',\'{prev_d}\')">◀</button>'
+                   f'<b>{fmt_day(day)}{f" · {esc(city)}" if city else ""}</b>'
+                   f'<button class="btn btn-sm btn-outline-secondary" {"disabled" if not next_d else ""} onclick="TripApp.tm(\'day\',\'{next_d}\')">▶</button></div>')
+            local = CITY_CUR.get(city)
+        elif scope == "city":
+            city = getin("tm_city") or (cbd.get(td) if cbd.get(td) in cities else (cities[-1] if cities else ""))
+            sel = [e for e in ex if exp_city(e) == city]
+            nav = '<div class="tmchips">' + "".join(
+                f'<button class="btn btn-sm {"btn-dark" if c == city else "btn-outline-secondary"}" onclick="TripApp.tm(\'city\',\'{esc(c)}\')">{esc(c)}</button>' for c in cities) + "</div>"
+            local = CITY_CUR.get(city)
+        else:
+            sel = list(ex)
+            nav = f'<div class="tmnav"><b>Whole trip · {len(days)} days with spending</b></div>'
+            local = None
+        cur = local if (want_local and local) else "CAD"
+        sym = CUR_SYM.get(cur, cur + " ")
+        fmt = (lambda v: f"{sym}{v:,.0f}") if cur in ("ISK",) else (lambda v: f"{sym}{v:,.2f}" if v < 100 else f"{sym}{v:,.0f}")
+        bycat, cnt = {}, {}
+        for e in sel:
+            c = e.get("cat") or "Other"
+            bycat[c] = bycat.get(c, 0) + to_cur(e, cur); cnt[c] = cnt.get(c, 0) + 1
+        tot = sum(bycat.values())
+        seg = lambda k, lab, cur_v: (f'<button class="btn btn-sm {"btn-dark" if cur_v == k else "btn-outline-secondary"}" '
+                                     f'onclick="TripApp.tm(\'{"scope" if lab != "cur" else "cur"}\',\'{k}\')">')
+        ctrl = ('<div class="tmctrl"><div class="btn-group">'
+                + seg("day", "s", scope) + 'Day</button>' + seg("city", "s", scope) + 'City</button>' + seg("trip", "s", scope) + 'Trip</button></div>'
+                + '<div class="btn-group">' + seg("CAD", "cur", "local" if want_local else "CAD") + 'CA$</button>'
+                + seg("local", "cur", "local" if want_local else "CAD") + 'Local</button></div></div>')
+        note = ""
+        if want_local and not local:
+            note = '<div class="ms">The whole trip mixes ISK, € and US$, so it is shown in CA$.</div>'
+        if not sel or tot <= 0:
+            return f'<h5 class="mt-3">Where the money went</h5>{ctrl}{nav}<div class="pnote">Nothing logged here yet.</div>'
+        items = sorted(bycat.items(), key=lambda kv: -kv[1])
+        tiles = []
+        for k, x, y, w, h in squarify(items):
+            v = bycat[k]; pct = v / tot * 100; col = CAT_COL.get(k, "#95A5A6")
+            ic = CAT_ICON.get(k, "•")
+            if h >= 24 and w >= 18:
+                inner = f'<span class="tmi">{ic}</span><b>{esc(k)}</b><span>{fmt(v)}</span><small>{pct:.0f}%</small>'
+            elif h >= 13 and w >= 16:
+                inner = f'<b>{ic} {esc(k)}</b><small>{fmt(v)} · {pct:.0f}%</small>'
+            elif h >= 7 and w >= 7:
+                inner = f'<span class="tmi">{ic}</span>'
+            else:
+                inner = ""
+            tiles.append(f'<div class="tmt" style="left:{x:.2f}%;top:{y:.2f}%;width:{w:.2f}%;height:{h:.2f}%;--c:{col}" '
+                         f'title="{esc(k)}: {fmt(v)} ({pct:.0f}%)">{inner}</div>')
+        legend = "".join(f'<div class="tml"><i style="background:{CAT_COL.get(k, "#95A5A6")}"></i><span>{CAT_ICON.get(k, "•")} {esc(k)} '
+                         f'<small>· {cnt[k]}</small></span><b>{fmt(v)}</b><small>{v / tot * 100:.0f}%</small></div>' for k, v in items)
+        return (f'<h5 class="mt-3">Where the money went</h5>{ctrl}{nav}'
+                f'<div class="tmtot">{fmt(tot)} <small>total · {len(sel)} expenses</small></div>'
+                f'<div class="tmap">{"".join(tiles)}</div><div class="tmleg">{legend}</div>{note}')
+
     @render.ui
     def spend():
         t = trip()
@@ -768,7 +895,7 @@ def server(input, output, session):
         h = (f'<div class="kpis"><div><b>€{today_t:.0f}</b><span>today{f" / €{ttg:.0f}" if ttg else ""}</span></div>'
              f'<div><b>€{tot / ndays:.0f}</b><span>avg/day</span></div><div><b>€{tot:.0f}</b><span>total ≈</span></div>'
              f'<div><b>€{cash:.0f}</b><span>cash</span></div></div>')
-        h += '<div class="cats">' + " · ".join(f"{k} €{v:.0f}" for k, v in sorted(bycat.items(), key=lambda x: -x[1])) + "</div>"
+        h += treemap_html(ex, td)
 
         # ---- daily spend chart (trip days up to today, or every day that has spend)
         cbd0 = city_by_date()
