@@ -324,6 +324,7 @@
     if (!ppKey) {
       const fresh = !ls.get(PP_CHECK);
       root.innerHTML = `<div class="card p-3 pplock"><h4>🔒 Passes</h4>
+        ${fresh && ls.get(PP_META) ? '<div class="alert alert-warning small">⚠️ This phone already has saved passes, but its passphrase check is missing. Do NOT create a new passphrase — ask Claude first.</div>' : ""}
         <p class="muted small">${fresh ? "Create a second passphrase just for boarding passes and tickets. It stays on this phone and is never sent anywhere — if you forget it, the passes can't be recovered (re-add them from the airline app)." : "Enter your passes passphrase."}</p>
         <input type="password" id="pp1" class="form-control mb-2" placeholder="Passes passphrase" autocomplete="new-password">
         ${fresh ? '<input type="password" id="pp2" class="form-control mb-2" placeholder="Repeat it" autocomplete="new-password">' : ""}
@@ -339,7 +340,9 @@
     let h = `<div class="d-flex justify-content-between align-items-center mb-2"><b>🎫 Passes ${ppFilter ? "· " + nice(ppFilter) : ""}</b>
       <span>${ppFilter ? '<a href="#" onclick="TripApp.openPasses(null);return false">show all</a> · ' : ""}<a href="#" onclick="TripApp.ppLock();return false">🔒 lock</a></span></div>`;
     h += shown.length ? shown.map(p => `<div class="pass" onclick="TripApp.ppShow('${p.id}')"><div><b>${escH(p.title)}</b><div class="ms">${nice(p.date)}</div></div><span>Show ›</span></div>`).join("")
-                      : `<p class="muted">No passes${ppFilter ? " for this day" : ""} yet.</p>`;
+                      : (ppFilter && list.length
+                          ? `<div class="card p-3 mb-2"><b>No passes for ${nice(ppFilter)}.</b> You have <b>${list.length}</b> pass${list.length > 1 ? "es" : ""} on other days — <a href="#" onclick="TripApp.openPasses(null);return false">show all ›</a></div>`
+                          : `<p class="muted">No passes${ppFilter ? " for this day" : ""} yet.</p>`);
     h += `<div class="card p-3 mt-3"><b>Add a pass</b>
       <input id="pp_title" class="form-control mt-2" placeholder="e.g. FI696 YVR→KEF boarding pass">
       <input id="pp_date" type="date" class="form-control mt-2" value="${ppFilter || today}">
