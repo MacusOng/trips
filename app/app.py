@@ -1,6 +1,7 @@
 """Mako's trip companion — Python Shiny, runs fully in the browser (Shinylive).
 Trip data ships encrypted (AES-GCM); it is decrypted on the phone with your passphrase.
 Ticks, expenses and the colour theme live in the phone's local storage."""
+from skyline import skyline_html
 import json
 import urllib.parse
 import re
@@ -88,6 +89,7 @@ def theme_select():
 app_ui = ui.page_fluid(
   ui.div(ui.tags.span("✈ ", ui.output_ui("trip_name", inline=True), class_="tt"),
          ui.tags.span("offline", id="offline_tag", class_="offtag"), theme_select(), class_="topbar"),
+  ui.output_ui("skyline_out"),
   ui.navset_underline(
     ui.nav_panel("📍 Today", ui.div(id="clocks", class_="clocks"), ui.div(id="taskline", class_="taskline"), ui.div(id="wx"), ui.output_ui("today"), ui.div(id="map_today", class_="map"), value="today"),
     ui.nav_panel("🗓 Days",
@@ -283,6 +285,26 @@ def server(input, output, session):
     def trip_name():
         t = trip()
         return t["name"] if t else "Trips"
+
+    @render.ui
+    def skyline_out():
+        t = trip()
+        if not t:
+            return ui.HTML("")
+        td = today_str(); cbd = city_by_date()
+        days = [d["date"] for d in t["days"]]
+        city = cbd.get(td) or (cbd.get(days[0]) if td < days[0] else cbd.get(days[-1]))
+        mode = None
+        for x in t.get("transit", []):
+            if x.get("date") == td:
+                txt = x.get("text", "").lower()
+                if any(w in txt for w in ("train", "ice ", "eurostar", "sprinter", "intercity")):
+                    mode = "train"
+                elif x.get("level") == "flight":
+                    mode = "plane"
+        if not mode and td in days and days.index(td) > 0 and cbd.get(days[days.index(td) - 1]) != city:
+            mode = "train"
+        return ui.HTML(skyline_html(city, mode))
 
     # ---------- helpers
     def lang_link(city):

@@ -1037,6 +1037,15 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
   // keep chosen <details data-keep> panels open across re-renders (e.g. ticking inside the City Card tracker)
   $(document).on("shiny:value", e => { if (e.name === "spend" && window.__tmScroll) setTimeout(() => {
     const d = document.querySelector(".tmdrill"); if (d) { d.scrollIntoView({ behavior: "smooth", block: "start" }); window.__tmScroll = false; } }, 60); });
+  // skyline header: sky colour follows the local time of day
+  function skyTod() {
+    const el = document.getElementById("skyline"); if (!el) return;
+    const h = new Date().getHours() + new Date().getMinutes() / 60;
+    const tod = h < 7.5 || h >= 18 ? "night" : h < 9 ? "dawn" : h >= 16 ? "dusk" : "day";
+    el.classList.remove("tod-night", "tod-dawn", "tod-dusk", "tod-day"); el.classList.add("tod-" + tod);
+  }
+  $(document).on("shiny:value", e => { if (e.name === "skyline_out") setTimeout(skyTod, 0); });
+  setInterval(skyTod, 5 * 60 * 1000);
   const keepOpen = new Set();
   document.addEventListener("toggle", e => { const d = e.target; if (!d.dataset || !d.dataset.keep) return;
     if (d.open) keepOpen.add(d.dataset.keep); else keepOpen.delete(d.dataset.keep); }, true);
