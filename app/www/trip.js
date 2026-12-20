@@ -259,6 +259,50 @@
     if (!r.ok) throw new Error(r.status + " " + ((await r.json().catch(() => ({}))).message || ""));
     return r.json();
   }
+  async function ghRaw(path) {   // file body as text (works past the 1 MB JSON limit)
+    const r = await fetch(`https://api.github.com/repos/${window.__ghrepo}/contents/${path}`, { cache: "no-store",
+      headers: { Authorization: "Bearer " + ls.get(GH_KEY), Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28" } });
+    if (!r.ok) throw new Error(r.status + " raw"); return r.text();
+  }
+  // passes: back up the already-encrypted images + labels; the passphrase never leaves the phone
+  async function ghSyncPasses(base) {
+    const vf = await gh("GET", `${base}/passes/vault.json`);
+    let V = vf ? JSON.parse(unb64u(vf.content)) : null;
+    if (V && !ls.get(PP_CHECK)) { ls.set(PP_SALT, V.salt); ls.set(PP_CHECK, V.check); }   // fresh phone: same passphrase as the backup
+    if (!ls.get(PP_CHECK)) return;
+    if (V && (V.salt !== ls.get(PP_SALT) || V.check !== ls.get(PP_CHECK))) { console.warn("passes: this phone uses a different passes passphrase than the backup — not syncing passes"); return; }
+    const tomb = JSON.parse(ls.get(PP_DEL) || "[]");
+    const dead = new Set([...((V && V.deleted) || []), ...tomb]);
+    if (!V || tomb.some(t => !(V.deleted || []).includes(t))) {
+      V = { salt: ls.get(PP_SALT), check: ls.get(PP_CHECK), deleted: [...dead], note: "Encrypted on the phone (AES-GCM, PBKDF2 310k). Useless without the passes passphrase." };
+      await gh("PUT", `${base}/passes/vault.json`, { message: "passes vault", content: b64u(JSON.stringify(V, null, 1)), ...(vf ? { sha: vf.sha } : {}) });
+    }
+    const listing = (await gh("GET", `${base}/passes`)) || [];
+    const rmap = new Map((Array.isArray(listing) ? listing : []).filter(f => /^pass_.+\.json$/.test(f.name)).map(f => [f.name.slice(0, -5), f.sha]));
+    const up = new Set(JSON.parse(ls.get(GH_PPUP) || "[]"));
+    const local = ((await idbDo("readonly", st => st.getAllKeys())) || []).filter(k => String(k).startsWith("pass:"));
+    let pulled = 0;
+    for (const k of local) {
+      const fn = k.replace(":", "_");
+      if (dead.has(k)) { await idbDo("readwrite", st => st.delete(k)); continue; }
+      if (up.has(k) && rmap.has(fn)) continue;
+      const r = await idbDo("readonly", st => st.get(k)); if (!r || !r.m) continue;   // labelled the next time Passes is unlocked
+      const body = new Blob(['{"iv":"', toB64(r.iv), '","type":"', r.type || "image/jpeg", '","m":"', r.m, '","ct":"', await blobB64(new Blob([r.ct])), '"}']);
+      await gh("PUT", `${base}/passes/${fn}.json`, { message: "pass (encrypted)", content: await blobB64(body), ...(rmap.has(fn) ? { sha: rmap.get(fn) } : {}) });
+      up.add(k); ls.set(GH_PPUP, JSON.stringify([...up]));
+    }
+    const have = new Set(local);
+    for (const [fn, sha] of rmap) {
+      const k = fn.replace("_", ":");
+      if (dead.has(k)) { await gh("DELETE", `${base}/passes/${fn}.json`, { message: "pass deleted", sha }); continue; }
+      if (have.has(k)) continue;
+      const o = JSON.parse(await ghRaw(`${base}/passes/${fn}.json`));
+      await idbDo("readwrite", st => st.put({ iv: b64(o.iv), ct: b64(o.ct).buffer, type: o.type, m: o.m }, k));
+      up.add(k); pulled++;
+    }
+    ls.set(GH_PPUP, JSON.stringify([...up]));
+    if (pulled && ppKey) renderPasses();
+  }
   // merge this phone's data with the backup: nothing is lost, deletions stick, newer journal text wins
   function mergeInto(s, tid, p) {
     const del = (s.deleted = s.deleted || {})[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
@@ -305,6 +349,8 @@
 
   // ---------- Passes: on this phone only, AES-GCM with a SECOND passphrase (never sent anywhere)
   const PP_SALT = "tripapp_pp_salt", PP_CHECK = "tripapp_pp_check", PP_META = "tripapp_passes";
+  const PP_DEL = "tripapp_pp_del", GH_PPUP = "tripapp_gh_passes";   // deleted pass ids · passes already backed up
+  const ppUpDrop = id => { const u = new Set(JSON.parse(ls.get(GH_PPUP) || "[]")); u.delete(id); ls.set(GH_PPUP, JSON.stringify([...u])); };
   let ppKey = null, ppFilter = null, ppTimer = null;
   const rnd = n => crypto.getRandomValues(new Uint8Array(n));
   const toB64 = u => btoa(String.fromCharCode(...new Uint8Array(u)));
@@ -336,10 +382,20 @@
       return;
     }
     ppArm();
-    const list = (await ppMeta()).sort((a, b) => (a.date + a.title).localeCompare(b.date + b.title));
-    // recovery: encrypted pass images on this phone that the list doesn't know about
+    let list = await ppMeta();
+    // each stored pass carries its own encrypted label (m) so the backup can rebuild the list on any phone
     let stored = [];
     try { stored = ((await idbDo("readonly", st => st.getAllKeys())) || []).filter(k => String(k).startsWith("pass:")); } catch (e) {}
+    let changed = false; const byId = new Map(list.map(p => [p.id, p]));
+    for (const k of stored) {
+      const r = await idbDo("readonly", st => st.get(k)); if (!r) continue;
+      const p = byId.get(k);
+      if (p && !r.m) { r.m = await encS(ppKey, JSON.stringify({ title: p.title, date: p.date })); await idbDo("readwrite", st => st.put(r, k)); ppUpDrop(k); }
+      else if (!p && r.m) { try { const m = JSON.parse(await decS(ppKey, r.m)); const np = { id: k, title: m.title, date: m.date }; list.push(np); byId.set(k, np); changed = true; } catch (e) {} }
+    }
+    const have = new Set(stored); const before = list.length; list = list.filter(p => have.has(p.id)); if (list.length !== before) changed = true;
+    if (changed) await ppSaveMeta(list);
+    list.sort((a, b) => (a.date + a.title).localeCompare(b.date + b.title));
     const known = new Set(list.map(p => p.id)), orphans = stored.filter(k => !known.has(k));
     const d = new Date(), today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const shown = ppFilter ? list.filter(p => p.date === ppFilter) : list;
@@ -358,7 +414,7 @@
       <input id="pp_title" class="form-control mt-2" placeholder="e.g. FI696 YVR→KEF boarding pass">
       <input id="pp_date" type="date" class="form-control mt-2" value="${ppFilter || today}">
       <label class="btn btn-outline-secondary w-100 mt-2">📷 Choose screenshot / photo<input type="file" accept="image/*" hidden onchange="TripApp.ppAdd(this)"></label>
-      <div class="ms">Saved encrypted on this phone only — not in the GitHub backup.</div></div>`;
+      <div class="ms">Encrypted with your passes passphrase on this phone, then backed up (still encrypted) to your private GitHub repo — GitHub never sees the image or the passphrase.</div></div>`;
     root.innerHTML = h;
   }
   document.addEventListener("shown.bs.tab", e => { if (e.target && e.target.dataset && e.target.dataset.value === "passes") renderPasses(); });
@@ -392,8 +448,10 @@
       const title = (document.getElementById("pp_title").value || "Pass").trim(), date = document.getElementById("pp_date").value;
       const id = "pass:" + Date.now().toString(36);
       const enc = await encB(ppKey, await f.arrayBuffer());
-      await idbDo("readwrite", st => st.put({ iv: enc.iv, ct: enc.ct, type: f.type || "image/jpeg" }, id));
+      const m = await encS(ppKey, JSON.stringify({ title, date }));
+      await idbDo("readwrite", st => st.put({ iv: enc.iv, ct: enc.ct, type: f.type || "image/jpeg", m }, id));
       const list = await ppMeta(); list.push({ id, title, date }); await ppSaveMeta(list); renderPasses();
+      setTimeout(() => window.TripApp.ghSync(false), 1500);
     },
     async ppShow(id) {
       if (!ppKey) return; ppArm();
@@ -424,11 +482,15 @@
       const list = await ppMeta(), p = list.find(x => x.id === id); if (!p) return;
       const t = prompt("Name this pass", p.title); if (t === null) return;
       const dd = prompt("Date (YYYY-MM-DD)", p.date); p.title = t.trim() || p.title; if (dd && /^\d{4}-\d{2}-\d{2}$/.test(dd)) p.date = dd;
-      await ppSaveMeta(list); const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses();
+      await ppSaveMeta(list);
+      const r = await idbDo("readonly", st => st.get(id));
+      if (r) { r.m = await encS(ppKey, JSON.stringify({ title: p.title, date: p.date })); await idbDo("readwrite", st => st.put(r, id)); ppUpDrop(id); setTimeout(() => window.TripApp.ghSync(false), 1500); } const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses();
     },
     async ppDel(id) {
       if (!confirm("Delete this pass from the phone?")) return;
       await idbDo("readwrite", st => st.delete(id)); await ppSaveMeta((await ppMeta()).filter(p => p.id !== id));
+      const t = new Set(JSON.parse(ls.get(PP_DEL) || "[]")); t.add(id); ls.set(PP_DEL, JSON.stringify([...t])); ppUpDrop(id);
+      setTimeout(() => window.TripApp.ghSync(false), 1500);
       const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses();
     },
     ghConnect() {
@@ -489,6 +551,8 @@
           }
           done.add(rid); ls.set(GH_UP, JSON.stringify([...done]));
         }
+        // 2b) passes (already encrypted on the phone)
+        try { await ghSyncPasses(base); } catch (e) { console.warn("passes sync", e); }
         // 3) push the merged state
         const payload = { saved_at: new Date().toISOString(), trip: tid,
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
