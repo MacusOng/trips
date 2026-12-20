@@ -601,9 +601,17 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const lines = todo.map(e => ["TRIPLOG", e.id, e.date, e.amt, e.cur, e.cat, e.pay || "", clean([e.shop, e.note].filter(Boolean).join(" — ")), e.rid ? "photo" : "", e.cad || ""].join("|"));
       const body = "Trip app log — leave the lines below as they are.\n\n" + lines.join("\n") + "\n";
       const subj = `[Trip log] ${todo.length} expense${todo.length > 1 ? "s" : ""} · ${todo[0].date}`;
-      todo.forEach(e => e.sent = true); save(s);
+      if (!confirm(`Send ${todo.length} expense${todo.length > 1 ? "s" : ""} to your tracker?\n\nThis opens an email to yourself — you then tap Send.`)) return;
+      const ids = new Set(todo.map(e => e.id));
       const url = `mailto:${window.__logmail}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
       const a = document.createElement("a"); a.href = url; a.target = "_top"; document.body.appendChild(a); a.click(); a.remove();
+      // only mark them sent once you say the email really went (backing out of the email = nothing changes)
+      setTimeout(() => {
+        if (!confirm("Did you tap Send in the email?\n\nOK = mark them as sent · Cancel = keep them waiting")) return;
+        const s2 = state(), now = new Date().toISOString();
+        for (const e of (s2.expenses || {})[tid] || []) if (ids.has(e.id)) { e.sent = true; e.edited = now; }
+        save(s2);
+      }, 1500);
     },
     async scan(input) {
       const f = input.files && input.files[0]; input.value = ""; if (!f) return;
