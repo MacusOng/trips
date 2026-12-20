@@ -317,7 +317,10 @@
   async function encS(key, str) { const o = await encB(key, new TextEncoder().encode(str)); return toB64(o.iv) + "." + toB64(o.ct); }
   async function decS(key, s) { const [a, b] = s.split("."); return new TextDecoder().decode(await decB(key, { iv: b64(a), ct: b64(b) })); }
   async function ppMeta() { const m = ls.get(PP_META); return m ? JSON.parse(await decS(ppKey, m)) : []; }
-  async function ppSaveMeta(list) { ls.set(PP_META, await encS(ppKey, JSON.stringify(list))); }
+  async function ppSaveMeta(list) {
+    const v = await encS(ppKey, JSON.stringify(list));
+    try { localStorage.setItem(PP_META, v); } catch (e) { alert("Couldn't save the passes list — this phone's browser storage is full. Tell Claude."); }
+  }
   function ppArm() { clearTimeout(ppTimer); ppTimer = setTimeout(() => window.TripApp.ppLock(), 5 * 60000); }
   async function renderPasses() {
     const root = document.getElementById("passes_root"); if (!root) return;
@@ -334,6 +337,10 @@
     }
     ppArm();
     const list = (await ppMeta()).sort((a, b) => (a.date + a.title).localeCompare(b.date + b.title));
+    // recovery: encrypted pass images on this phone that the list doesn't know about
+    let stored = [];
+    try { stored = ((await idbDo("readonly", st => st.getAllKeys())) || []).filter(k => String(k).startsWith("pass:")); } catch (e) {}
+    const known = new Set(list.map(p => p.id)), orphans = stored.filter(k => !known.has(k));
     const d = new Date(), today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const shown = ppFilter ? list.filter(p => p.date === ppFilter) : list;
     const nice = x => new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -343,6 +350,10 @@
                       : (ppFilter && list.length
                           ? `<div class="card p-3 mb-2"><b>No passes for ${nice(ppFilter)}.</b> You have <b>${list.length}</b> pass${list.length > 1 ? "es" : ""} on other days — <a href="#" onclick="TripApp.openPasses(null);return false">show all ›</a></div>`
                           : `<p class="muted">No passes${ppFilter ? " for this day" : ""} yet.</p>`);
+    if (orphans.length) h += `<div class="card p-3 mt-2 border-warning"><b>🛟 Found ${orphans.length} saved pass image${orphans.length > 1 ? "s" : ""} missing from the list</b>
+      <div class="ms">They're still stored (encrypted) on this phone. Restore them — you can rename them afterwards.</div>
+      <button class="btn btn-warning w-100 mt-2" onclick="TripApp.ppRecover()">Restore ${orphans.length} pass${orphans.length > 1 ? "es" : ""}</button></div>`;
+    h += `<div class="ms mt-2">On this phone: ${list.length} in the list · ${stored.length} encrypted pass image${stored.length === 1 ? "" : "s"} stored</div>`;
     h += `<div class="card p-3 mt-3"><b>Add a pass</b>
       <input id="pp_title" class="form-control mt-2" placeholder="e.g. FI696 YVR→KEF boarding pass">
       <input id="pp_date" type="date" class="form-control mt-2" value="${ppFilter || today}">
@@ -390,8 +401,30 @@
       const url = URL.createObjectURL(new Blob([await decB(ppKey, o)], { type: o.type }));
       const v = document.createElement("div"); v.className = "ppview";
       v.innerHTML = `<img src="${url}"><div class="ppbar"><button class="btn btn-light" onclick="this.closest('.ppview').remove()">Close</button>
+        <button class="btn btn-outline-light" onclick="TripApp.ppRename('${id}')">Rename</button>
         <button class="btn btn-outline-light" onclick="TripApp.ppDel('${id}')">Delete</button></div>`;
       document.body.appendChild(v);
+    },
+    async ppRecover() {
+      if (!ppKey) return;
+      const list = await ppMeta(), known = new Set(list.map(p => p.id));
+      const keys = ((await idbDo("readonly", st => st.getAllKeys())) || []).filter(k => String(k).startsWith("pass:") && !known.has(k));
+      let ok = 0, bad = 0;
+      for (const k of keys) {
+        const o = await idbDo("readonly", st => st.get(k));
+        try { await decB(ppKey, o); } catch (e) { bad++; continue; }   // made with a different passphrase
+        const t = parseInt(String(k).slice(5), 36), d = isNaN(t) ? new Date() : new Date(t);
+        const day = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        list.push({ id: k, title: "Recovered pass (added " + d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ")", date: day }); ok++;
+      }
+      await ppSaveMeta(list); ppFilter = null; renderPasses();
+      alert(`Restored ${ok} pass${ok === 1 ? "" : "es"}.` + (bad ? ` ${bad} couldn't be opened with this passphrase.` : ""));
+    },
+    async ppRename(id) {
+      const list = await ppMeta(), p = list.find(x => x.id === id); if (!p) return;
+      const t = prompt("Name this pass", p.title); if (t === null) return;
+      const dd = prompt("Date (YYYY-MM-DD)", p.date); p.title = t.trim() || p.title; if (dd && /^\d{4}-\d{2}-\d{2}$/.test(dd)) p.date = dd;
+      await ppSaveMeta(list); const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses();
     },
     async ppDel(id) {
       if (!confirm("Delete this pass from the phone?")) return;
