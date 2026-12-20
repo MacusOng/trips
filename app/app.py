@@ -356,7 +356,9 @@ def server(input, output, session):
             if sight and today_view:
                 sk = (f' <a class="skp" href="#" onclick="TripApp.toggle(\'stops\',\'{key}\',false);return false">undo skip</a>' if skip else
                       "" if done else f' <a class="skp" href="#" onclick="TripApp.toggle(\'stops\',\'{key}\',\'skip\');return false">skip</a>')
-            cls = "skipped" if skip else ("done" if done else "")
+            cls = ("skipped" if skip else ("done" if done else "")) + (" carry" if s.get("carry") else "")
+            if s.get("carry"):
+                sk = f' <span class="carrytag">↪ catch-up from {esc(s["carry"])}</span>' + sk
             mv = (f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
                   + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
             sk += mv

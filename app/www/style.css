@@ -372,3 +372,7 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .tmamt { text-align: right; font-variant-numeric: tabular-nums; }
 .tmamt b { display: block; }
 .tmi2 .src { margin-top: 0; }
+
+/* stops carried over from a day they weren't done */
+.stops li.carry { background: rgba(240,160,40,.13); border-left: 4px solid #F0A028; border-radius: 6px; padding-left: 6px; }
+.carrytag { display: inline-block; font-size: .72rem; color: #F0A028; font-weight: 600; margin-right: 6px; }
