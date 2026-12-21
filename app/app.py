@@ -813,7 +813,9 @@ def server(input, output, session):
     @reactive.effect
     @reactive.event(input.add)
     async def _add():
-        if not input.amt():
+        a = input.amt()
+        if a is None or a < 0:   # 0 is fine (a free entry or freebie you want on record)
+            ui.notification_show("Type an amount first — 0 is fine for something free.", duration=4, type="warning")
             return
         d = input.exdate()
         await session.send_custom_message("add_expense", dict(
