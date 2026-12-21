@@ -455,3 +455,13 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 /* optional stops */
 .stops li.opt { background: rgba(155,127,209,.10); border-left: 3px dotted #9B7FD1; border-radius: 6px; padding-left: 6px; }
 .opttag { display: inline-block; font-size: .72rem; font-weight: 600; color: #9B7FD1; margin-right: 6px; }
+
+/* journal: multi-pick emoji, day story, German word, polisher notes */
+.mgrp { margin-top: 4px; } .mgl { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.moodbox .mood { font-size: 1.3rem; }
+.jstory { background: rgba(122,162,247,.10); border-radius: 8px; padding: 4px 8px; margin: 6px 0; }
+.jstory > summary { font-weight: 600; cursor: pointer; }
+.jsb { font-size: .92rem; margin-top: 4px; line-height: 1.5; }
+.jde { font-size: .88rem; background: rgba(224,175,104,.14); border-radius: 8px; padding: 4px 8px; margin: 4px 0 6px; }
+.jask { font-size: .8rem; color: var(--muted); margin-top: 2px; }
+#jask { font-size: .85rem; }

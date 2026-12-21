@@ -1113,7 +1113,22 @@ def server(input, output, session):
             notes.insert(0, {"id": f"n-{d}", "at": e.get("at", ""), "text": e["text"]})
         return sorted(notes, key=lambda n: n.get("at", ""))
 
-    MOODS = ["🤩", "😀", "🙂", "😐", "😴", "🥶", "😩"]
+    MOOD_GROUPS = [("Feelings", ["🤩", "😀", "🙂", "😐", "😴", "🥶", "😩", "🥰", "😂", "🥹", "😌", "🤔", "🤯", "😤", "😢", "😬", "🫠"]),
+                   ("Weather", ["☀️", "🌤️", "⛅", "☁️", "🌧️", "🌨️", "❄️", "🌬️", "🌫️", "🌈"])]
+
+    def day_moods(e):
+        return e.get("moods") or ([e["mood"]] if e.get("mood") else [])
+
+    def story_html(d, st):
+        """Day story + German word written by the nightly sync (refined.json → days)."""
+        if not st or not (st.get("story") or st.get("de")):
+            return ""
+        de = st.get("de") or {}
+        deh = (f'<div class="jde">🇩🇪 <b>{esc(de.get("phrase", ""))}</b> — {esc(de.get("meaning", ""))}'
+               + (f'<div class="ms">{esc(de["why"])}</div>' if de.get("why") else "") + '</div>') if de.get("phrase") else ""
+        body = (f'<details class="jstory" data-keep="story_{d}"><summary>📖 {esc(st.get("title") or "Day story")}</summary>'
+                f'<div class="jsb">{esc(st.get("story", "")).replace(chr(10), "<br>")}</div></details>') if st.get("story") else ""
+        return body + deh
 
     @render.ui
     def journal():
@@ -1128,13 +1143,17 @@ def server(input, output, session):
             jd = getin("jdate") or (td if t["start"] <= td <= t["end"] else td)
             cur = entries.get(jd, {})
             city = cbd.get(jd, "Before trip" if jd < t["start"] else "")
-            moods = "".join(f'<button type="button" class="mood{" on" if cur.get("mood") == m else ""}" '
-                            f'onclick="TripApp.pickMood(this,\'{m}\')">{m}</button>' for m in MOODS)
+            cm = day_moods(cur)
+            moods = "".join(f'<div class="mgrp"><span class="mgl">{g}</span><div class="moods">'
+                            + "".join(f'<button type="button" class="mood{" on" if m in cm else ""}" '
+                                      f'onclick="TripApp.pickMood(this,\'{m}\')">{m}</button>' for m in ms) + '</div></div>'
+                            for g, ms in MOOD_GROUPS)
             h = (f'<div class="card p-3 mb-3 jed"><div class="ml"><b>{fmt_day(jd)}</b><span>{esc(city)}</span></div>'
                  f'<input type="date" id="jdate_pick" class="form-control form-control-sm mt-2" value="{jd}" '
                  f'onchange="Shiny.setInputValue(\'jdate\', this.value)">'
-                 f'<div class="moods mt-2" data-mood="{esc(cur.get("mood", ""))}">{moods}</div>'
+                 f'<div class="moodbox mt-2" data-moods="{esc("|".join(cm))}"><div class="ms">How was the day? Pick as many as fit.</div>{moods}</div>'
                  f'<textarea id="jtext" class="form-control mt-2" rows="4" oninput="TripApp.jDraft(this)" placeholder="What happened? A highlight, a taste, a moment… Each save adds a new note."></textarea>'
+                 f'<input id="jask" class="form-control form-control-sm mt-2" placeholder="✍️ Note to the polisher (optional) — e.g. keep it funny · add the museum name">'
                  f'<div id="jpend" class="jthumbs mt-2"></div>'
                  f'<div class="d-flex gap-2 mt-2"><label class="btn btn-outline-secondary flex-fill">📷 Add photos'
                  f'<input type="file" accept="image/*" multiple hidden onchange="TripApp.addPhotos(this,\'{jd}\')"></label>'
@@ -1142,7 +1161,9 @@ def server(input, output, session):
                  f'<div id="jmsg" class="ms"></div></div>')
             past = sorted(entries.items(), reverse=True)
             if past:
-                h += '<h5>Your entries</h5><div class="ms mb-2">✨ = lightly polished overnight · your original is always kept</div>'
+                h += ('<h5>Your entries</h5><div class="ms mb-2">✨ = lightly polished overnight · 📖 day story + 🇩🇪 word of the day are written '
+                      'at the nightly sync (22:36) · your original is always kept</div>')
+                jdays = tstate("jdays") or {}
                 for d, e in past:
                     notes = jnotes(e, d)
                     if not (notes or e.get("photos")):
@@ -1152,10 +1173,13 @@ def server(input, output, session):
                     for n in notes:
                         nid, orig, ref = esc(n.get("id", "")), n.get("text", ""), n.get("refined") or ""
                         shown = ref or orig
-                        badge = ('<span class="jb ed">✏️ your edit</span>' if n.get("edited") else
+                        repol = n.get("ask") and (n.get("askat", "") > (n.get("rat") or ""))
+                        badge = ('<span class="jb wait">⏳ re-polish tonight</span>' if repol and ref else
+                                 '<span class="jb ed">✏️ your edit</span>' if n.get("edited") else
                                  '<span class="jb ok">✨ polished</span>' if ref else '<span class="jb wait">⏳ polishes tonight</span>')
                         links = (f'<a href="#" onclick="TripApp.jOrig(\'{nid}\');return false">original</a> · ' if ref and ref != orig else "")
-                        links += (f'<a href="#" onclick="TripApp.jEdit(\'{d}\',\'{nid}\');return false">edit</a> · '
+                        links += (f'<a href="#" onclick="TripApp.jAsk(\'{d}\',\'{nid}\');return false">✍️ polisher</a> · '
+                                  f'<a href="#" onclick="TripApp.jEdit(\'{d}\',\'{nid}\');return false">edit</a> · '
                                   f'<a href="#" onclick="TripApp.jDel(\'{d}\',\'{nid}\');return false">delete</a>')
                         orig_box = (f'<div class="jorig" data-n="{nid}" hidden><b>Original:</b> {esc(orig).replace(chr(10), "<br>")}</div>'
                                     if ref and ref != orig else "")
@@ -1164,10 +1188,11 @@ def server(input, output, session):
                             badge = ""
                         nh += (f'<div class="jnote"><div class="jnh"><span>{esc(n.get("lt", ""))} {badge}</span><span class="jna">{links}</span></div>'
                                f'<div class="jtx" data-n="{nid}">{esc(shown).replace(chr(10), "<br>")}</div>{orig_box}'
-                               f'{(chr(60) + "div class=" + chr(34) + "jthumbs" + chr(34) + ">" + nph + "</div>") if nph else ""}</div>')
+                               + (f'<div class="jask">✍️ to the polisher: <i>{esc(n["ask"])}</i></div>' if n.get("ask") else "")
+                               + f'{(chr(60) + "div class=" + chr(34) + "jthumbs" + chr(34) + ">" + nph + "</div>") if nph else ""}</div>')
                     h += (f'<div class="jent" style="--c:{CITY_COL.get(cbd.get(d, ""), "#888")}">'
                           f'<div class="ml" onclick="Shiny.setInputValue(\'jdate\',\'{d}\')"><b>{e.get("mood", "")} {fmt_day(d)}</b><span>{esc(cbd.get(d, ""))}</span></div>'
-                          f'{nh}<div class="jthumbs">{ph}</div></div>')
+                          f'{story_html(d, jdays.get(d))}{nh}<div class="jthumbs">{ph}</div></div>')
                 h += ('<button type="button" class="btn btn-outline-secondary w-100 mt-2" onclick="TripApp.exportJournal()">'
                       '⬇ Export journal (one page with photos)</button>')
             return ui.HTML(h)

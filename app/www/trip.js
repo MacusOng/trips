@@ -196,8 +196,11 @@
     delete e.text; return e;
   }
   function jEntry(s, d) { const tid = window.__tid; s.journal = s.journal || {}; s.journal[tid] = s.journal[tid] || {}; return jMigrate(s.journal[tid][d] = s.journal[tid][d] || { photos: [] }, d); }
-  function grabEditor(e) {   // mood only — note text is saved only by "Save entry"
-    const md = document.querySelector(".moods"); if (md && md.dataset.mood) e.mood = md.dataset.mood; e.at = new Date().toISOString();
+  const pickedMoods = box => (box.dataset.moods || "").split("|").filter(Boolean);
+  function grabEditor(e) {   // day emoji only — note text is saved only by "Save entry"
+    const md = document.querySelector(".moodbox");
+    if (md && md.dataset.touched) { const m = pickedMoods(md); e.moods = m; e.mood = m.join(""); }
+    e.at = new Date().toISOString();
   }
   const JDRAFT = "tripapp_jdraft", JDRAFT_PH = "tripapp_jdraft_ph"; let jFlash = "";
   const pendPh = () => { try { return JSON.parse(ls.get(JDRAFT_PH) || "[]"); } catch (e) { return []; } };
@@ -208,7 +211,7 @@
       + (ids.length ? `<div class="ms w-100">${ids.length} photo${ids.length > 1 ? "s" : ""} will be saved with this note.</div>` : "");
     fillThumbs();
   }
-  function nStamp(n) { return [n.eat || "", n.rat || "", n.at || ""].sort().pop(); }
+  function nStamp(n) { return [n.eat || "", n.rat || "", n.at || "", n.askat || ""].sort().pop(); }
   function mergeNotes(a, b, dead) {
     const m = new Map();
     for (const n of [...(a || []), ...(b || [])]) { if (!n.id || dead.includes(n.id)) continue; const o = m.get(n.id); if (!o || nStamp(n) > nStamp(o)) m.set(n.id, n); }
@@ -335,6 +338,19 @@
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     return s;
+  }
+  // what you actually did each day (ticked / skipped stops) so the nightly day story can use it
+  function dayCtx(s, tid) {
+    const t = TRIPS && TRIPS[tid]; if (!t) return {};
+    const ticks = (s.stops || {})[tid] || {}, d0 = new Date(), today = new Date(d0.getTime() - d0.getTimezoneOffset() * 60000).toISOString().slice(0, 10), out = {};
+    for (const d of t.days || []) {
+      if (d.date > today) continue;
+      const done = [], skipped = [];
+      (d.stops || []).forEach((st, i) => { const v = ticks[`${d.date}_${i}`], line = `${st.time || ""} ${String(st.text || "").slice(0, 110)}`.trim();
+        if (v === "skip") skipped.push(line); else if (v) done.push(line); });
+      out[d.date] = { city: d.city, title: d.title, done, skipped };
+    }
+    return out;
   }
   function photoIds(s) {
     const ids = new Set();
@@ -519,8 +535,11 @@
             const R = (JSON.parse(unb64u(rf.content)) || {}).notes || {}; let ch = false;
             for (const [d, e] of Object.entries((s.journal || {})[tid] || {})) if (e.text) { jMigrate(e, d); ch = true; }
             for (const e of Object.values((s.journal || {})[tid] || {})) for (const n of e.notes || []) {
-              const r = R[n.id]; if (r && r.text && !n.edited && n.refined !== r.text) { n.refined = r.text; n.rat = r.at || new Date().toISOString(); ch = true; }
+              const r = R[n.id];   // a note you edited only takes a polish made after your edit (you asked the polisher)
+              if (r && r.text && n.refined !== r.text && (!n.edited || (r.at || "") > (n.eat || ""))) { n.refined = r.text; n.rat = r.at || new Date().toISOString(); n.edited = false; ch = true; }
             }
+            const D = (JSON.parse(unb64u(rf.content)) || {}).days;   // day story + German word of the day
+            if (D && JSON.stringify(D) !== JSON.stringify((s.jdays || {})[tid] || {})) { (s.jdays = s.jdays || {})[tid] = D; ch = true; }
             if (ch) { ls.set(STATE_KEY, JSON.stringify(s)); Shiny.setInputValue("state", JSON.stringify(s), { priority: "event" }); }
           }
         } catch (e) { console.warn("refined.json", e); }
@@ -554,7 +573,7 @@
         // 2b) passes (already encrypted on the phone)
         try { await ghSyncPasses(base); } catch (e) { console.warn("passes sync", e); }
         // 3) push the merged state
-        const payload = { saved_at: new Date().toISOString(), trip: tid,
+        const payload = { saved_at: new Date().toISOString(), trip: tid, dayctx: dayCtx(s, tid),
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
           habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
@@ -587,20 +606,31 @@
         ghStatus(); alert("Restored ✓");
       } catch (e) { ghStatus("restore failed"); alert("Restore failed: " + e.message); }
     },
-    pickMood(btn, m) {
-      const box = btn.parentElement; box.dataset.mood = box.dataset.mood === m ? "" : m;
-      box.querySelectorAll(".mood").forEach(b => b.classList.toggle("on", b.textContent === box.dataset.mood));
+    pickMood(btn, m) {   // pick as many as you like; saved with "Save entry"
+      const box = btn.closest(".moodbox"), cur = pickedMoods(box), i = cur.indexOf(m);
+      if (i >= 0) cur.splice(i, 1); else cur.push(m);
+      box.dataset.moods = cur.join("|"); box.dataset.touched = "1"; btn.classList.toggle("on", i < 0);
+    },
+    jAsk(d, id) {   // a note to the overnight polisher; it re-polishes this note at the next nightly sync
+      const s = state(), n = (jEntry(s, d).notes || []).find(x => x.id === id); if (!n) return;
+      const v = prompt("Note to the polisher for this entry (e.g. keep it funny · add the museum name · make it shorter). Empty = remove.", n.ask || "");
+      if (v === null) return;
+      const t = v.trim(), now = new Date().toISOString();
+      if (t) { n.ask = t; n.askat = now; } else { delete n.ask; n.askat = now; }
+      save(s);
     },
     saveJournal(d) {
       const s = state(), e = jEntry(s, d), tx = document.getElementById("jtext"), txt = tx ? tx.value.trim() : "", ph = pendPh();
+      const ak = document.getElementById("jask"), ask = ak ? ak.value.trim() : "";
       grabEditor(e);
       if (txt || ph.length) {
         const now = new Date();
         (e.notes = e.notes || []).push({ id: "n" + now.getTime().toString(36) + Math.random().toString(36).slice(2, 5),
-          at: now.toISOString(), lt: now.toTimeString().slice(0, 5), text: txt, ...(ph.length ? { photos: ph } : {}) });
+          at: now.toISOString(), lt: now.toTimeString().slice(0, 5), text: txt, ...(ph.length ? { photos: ph } : {}),
+          ...(ask ? { ask, askat: now.toISOString() } : {}) });
       }
-      if (tx) tx.value = ""; ls.del(JDRAFT); ls.del(JDRAFT_PH);
-      jFlash = (txt || ph.length) ? (ls.get(GH_KEY) ? "Saved ✓ — backs up to GitHub when you have signal" : "Saved ✓ on this phone") : "Mood saved ✓";
+      if (tx) tx.value = ""; if (ak) ak.value = ""; ls.del(JDRAFT); ls.del(JDRAFT_PH);
+      jFlash = (txt || ph.length) ? (ls.get(GH_KEY) ? "Saved ✓ — backs up to GitHub when you have signal" : "Saved ✓ on this phone") : "Day emoji saved ✓";
       save(s);
       const m = document.getElementById("jmsg"); if (m) m.textContent = jFlash;
     },
@@ -652,11 +682,14 @@
         let imgs = "";
         for (const r of e.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) imgs += `<img src="${await blobToData(b)}">`; } catch (x) {} }
         const nice = new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2>${(await Promise.all(notes.map(async n => { let ni = ""; for (const r of n.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) ni += `<img src="${await blobToData(b)}">`; } catch (x) {} } return { n, ni }; }))).map(({ n, ni }) => `<p>${n.lt ? `<span class="t">${escH(n.lt)}</span> ` : ""}${escH(n.refined || n.text).replace(/\n/g, "<br>")}</p>${ni ? `<div class="g">${ni}</div>` : ""}${n.refined && n.refined !== n.text ? `<details><summary>Original</summary><p>${escH(n.text).replace(/\n/g, "<br>")}</p></details>` : ""}`).join("")}<div class="g">${imgs}</div></section>`;
+        const st = ((s.jdays || {})[tid] || {})[d] || {}, de = st.de || {};
+        const storyH = (st.story ? `<h3>${escH(st.title || "")}</h3><p class="story">${escH(st.story).replace(/\n/g, "<br>")}</p>` : "")
+          + (de.phrase ? `<p class="de">🇩🇪 <b>${escH(de.phrase)}</b> — ${escH(de.meaning || "")}</p>` : "");
+        body += `<section><h2>${escH(e.mood || "")} ${nice}</h2>${storyH}${(await Promise.all(notes.map(async n => { let ni = ""; for (const r of n.photos || []) { try { const b = await idbDo("readonly", st => st.get(r)); if (b) ni += `<img src="${await blobToData(b)}">`; } catch (x) {} } return { n, ni }; }))).map(({ n, ni }) => `<p>${n.lt ? `<span class="t">${escH(n.lt)}</span> ` : ""}${escH(n.refined || n.text).replace(/\n/g, "<br>")}</p>${ni ? `<div class="g">${ni}</div>` : ""}${n.refined && n.refined !== n.text ? `<details><summary>Original</summary><p>${escH(n.text).replace(/\n/g, "<br>")}</p></details>` : ""}`).join("")}<div class="g">${imgs}</div></section>`;
       }
       const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Winter trip journal</title>
 <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:16px;line-height:1.5;color:#222}h1{margin-bottom:0}section{border-top:1px solid #ddd;padding:12px 0}
-h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.g img{width:100%;border-radius:8px}.t{color:#888;font-size:.85em}details{color:#666;font-size:.9em;margin:-6px 0 10px}</style></head>
+h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.g img{width:100%;border-radius:8px}.t{color:#888;font-size:.85em}details{color:#666;font-size:.9em;margin:-6px 0 10px}h3{font-size:1rem;margin:4px 0}.story{font-style:italic}.de{background:#fdf3e2;border-radius:8px;padding:4px 8px}</style></head>
 <body><h1>Winter 2026–27 journal</h1><p>Reykjavík · Amsterdam · Berlin · Penang</p>${body}</body></html>`;
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       a.download = "Trip_Journal_Winter_2026-27.html"; document.body.appendChild(a); a.click(); a.remove();
