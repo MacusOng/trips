@@ -381,10 +381,14 @@ def server(input, output, session):
             cls = ("skipped" if skip else ("done" if done else "")) + (" carry" if s.get("carry") else "")
             if s.get("carry"):
                 sk = f' <span class="carrytag">↪ catch-up from {esc(s["carry"])}</span>' + sk
+            mvd = s.get("moved") if not done else None
+            if mvd:   # not done that day: keep the original plan, say where it went
+                cls += " movedaway" + (" missed" if s.get("moved_kind") == "missed" else "")
+                sk = (f' <span class="movedtag">{"✖️ not done ·" if s.get("moved_kind") == "missed" else "➡️ not done ·"} {esc(mvd)}</span>') + sk
             mv = (f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
                   + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
             sk += mv
-            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}>'
+            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
                         f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{esc(s["text"])}{place}{sk}</div></li>')

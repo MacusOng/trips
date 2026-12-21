@@ -437,3 +437,9 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 @media (prefers-reduced-motion: reduce) { .skyline * { animation: none !important; } .skyline .trav { transform: translateX(60px); } }
 
 .skyline .travs { transform: scale(1.45); }
+
+/* planned that day but not done — original details kept, with where it went */
+.stops li.movedaway { opacity: .72; border-left: 3px dashed #8FA3B8; padding-left: 6px; border-radius: 4px; }
+.stops li.movedaway.carry { border-left-style: dashed; }
+.movedtag { display: inline-block; font-size: .72rem; font-weight: 600; color: #6FA8DC; margin-right: 6px; }
+.stops li.missed .movedtag { color: #C77; }
