@@ -443,3 +443,15 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .stops li.movedaway.carry { border-left-style: dashed; }
 .movedtag { display: inline-block; font-size: .72rem; font-weight: 600; color: #6FA8DC; margin-right: 6px; }
 .stops li.missed .movedtag { color: #C77; }
+
+/* first plan of a day, kept for reference */
+.origplan { margin: 8px 0 2px; border: 1px dashed #8FA3B8; border-radius: 8px; padding: 4px 8px; background: rgba(143,163,184,.07); }
+.origplan > summary { font-size: .85rem; font-weight: 600; color: #6FA8DC; cursor: pointer; padding: 2px 0; }
+.stops.orig li { opacity: .85; }
+.stops.orig li.odrop .otx { text-decoration: line-through; text-decoration-color: #C77; text-decoration-thickness: 2px; color: var(--muted); }
+.stops.orig li.okeep .otx { color: var(--muted); }
+.otag { display: inline-block; font-size: .72rem; font-weight: 600; margin-left: 2px; }
+.otag.keep { color: #5BA874; } .otag.drop { color: #C77; }
+/* optional stops */
+.stops li.opt { background: rgba(155,127,209,.10); border-left: 3px dotted #9B7FD1; border-radius: 6px; padding-left: 6px; }
+.opttag { display: inline-block; font-size: .72rem; font-weight: 600; color: #9B7FD1; margin-right: 6px; }

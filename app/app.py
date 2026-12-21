@@ -364,6 +364,23 @@ def server(input, output, session):
             seq = [next(it) if x[0] in rank else x for x in seq]
         return seq
 
+    def orig_html(day):
+        """The day's first plan, kept for reference: dropped items struck through, kept ones show their new time."""
+        o = day.get("orig")
+        if not o:
+            return ""
+        rows, n_drop = [], 0
+        for s in o:
+            now = s.get("now")
+            n_drop += not now
+            tag = (f'<span class="otag keep">✓ still on · now {esc(now)}</span>' if now
+                   else '<span class="otag drop">✖ dropped</span>')
+            place = f'<div class="pl">{esc(s["place"])}</div>' if s.get("place") else ""
+            rows.append(f'<li class="{"okeep" if now else "odrop"}"><span class="tm">{esc(s["time"])}</span>'
+                        f'<div><span class="otx">{esc(s["text"])}</span>{place}{tag}</div></li>')
+        return (f'<details class="origplan" data-keep="orig_{day["date"]}"><summary>🗒️ {esc(day.get("orig_label", "Original plan"))}'
+                f' · {len(o)} stops, {n_drop} dropped</summary><ol class="stops orig">{"".join(rows)}</ol></details>')
+
     def stop_list(day, today_view=False):
         ticks = tstate("stops")
         rows = []
@@ -381,6 +398,9 @@ def server(input, output, session):
             cls = ("skipped" if skip else ("done" if done else "")) + (" carry" if s.get("carry") else "")
             if s.get("carry"):
                 sk = f' <span class="carrytag">↪ catch-up from {esc(s["carry"])}</span>' + sk
+            if s.get("optional"):
+                cls += " opt"
+                sk = ' <span class="opttag">⭐ nice-to-hit · skip if you\'re tired or late</span>' + sk
             mvd = s.get("moved") if not done else None
             if mvd:   # not done that day: keep the original plan, say where it went
                 cls += " movedaway" + (" missed" if s.get("moved_kind") == "missed" else "")
@@ -414,6 +434,7 @@ def server(input, output, session):
                 f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
                 + ('<div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
                 + f'{plink}<ol class="stops" data-date="{day["date"]}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
+                + orig_html(day)
                 + (f'<div class="adhocf"><input id="adhoc_txt" class="form-control form-control-sm" placeholder="+ A sight I did on the fly (e.g. Hallgrímskirkja tower)">'
                    f'<button type="button" class="btn btn-sm btn-outline-primary" onclick="TripApp.addAdhoc(\'{day["date"]}\')">Add</button></div>' if today_view else '')
                 + f'{way_home(day["date"])}{ride}{lang_link(day["city"])}</div>')
