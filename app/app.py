@@ -65,6 +65,7 @@ def squarify(items, x=0.0, y=0.0, w=100.0, h=100.0):
 
 # city centres for the weather card (not private)
 CITY_LL = {"Vancouver": (49.2827, -123.1207), "Reykjavík": (64.1466, -21.9426), "Amsterdam": (52.3676, 4.9041),
+           "Antwerp": (51.2194, 4.4025), "Rotterdam": (51.9244, 4.4777), "Brussels": (50.8503, 4.3517),
            "Berlin": (52.5200, 13.4050), "Potsdam": (52.3906, 13.0645), "Penang": (5.4141, 100.3288)}
 BUDGET_CITY = {"Potsdam": "Berlin"}  # day trips count toward the base city
 FLAG = {"red": "#C0392B", "amber": "#D68910", "blue": "#1F6FB2", "green": "#2E7D5B"}
