@@ -337,6 +337,8 @@
     for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
+    s.snotes = s.snotes || {}; const ln = s.snotes[tid] = s.snotes[tid] || {};   // stop comments: newest wins
+    for (const [k, n] of Object.entries(p.snotes || {})) if (!ln[k] || ((n && n.at) || "") > ((ln[k] && ln[k].at) || "")) ln[k] = n;
     return s;
   }
   // what you actually did each day (ticked / skipped stops) so the nightly day story can use it
@@ -345,10 +347,11 @@
     const ticks = (s.stops || {})[tid] || {}, d0 = new Date(), today = new Date(d0.getTime() - d0.getTimezoneOffset() * 60000).toISOString().slice(0, 10), out = {};
     for (const d of t.days || []) {
       if (d.date > today) continue;
-      const done = [], skipped = [];
+      const done = [], skipped = [], notes = [];
       (d.stops || []).forEach((st, i) => { const v = ticks[`${d.date}_${i}`], line = `${st.time || ""} ${String(st.text || "").slice(0, 110)}`.trim();
-        if (v === "skip") skipped.push(line); else if (v) done.push(line); });
-      out[d.date] = { city: d.city, title: d.title, done, skipped };
+        const c = (((s.snotes || {})[tid] || {})[`${d.date}_${i}`] || {}).text, l2 = c ? `${line} — his note: ${c}` : line;
+        if (v === "skip") skipped.push(l2); else if (v) done.push(l2); else if (c) notes.push(l2); });
+      out[d.date] = { city: d.city, title: d.title, done, skipped, notes };
     }
     return out;
   }
@@ -576,7 +579,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid, dayctx: dayCtx(s, tid),
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -593,7 +596,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "order", "eatsx", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -610,6 +613,14 @@
       const box = btn.closest(".moodbox"), cur = pickedMoods(box), i = cur.indexOf(m);
       if (i >= 0) cur.splice(i, 1); else cur.push(m);
       box.dataset.moods = cur.join("|"); box.dataset.touched = "1"; btn.classList.toggle("on", i < 0);
+    },
+    sNote(key) {   // a comment / remark under a planned stop ("got the 11:00 cruise instead")
+      const s = state(), tid = window.__tid; s.snotes = s.snotes || {}; const m = s.snotes[tid] = s.snotes[tid] || {};
+      const v = prompt("Comment for this stop (what actually happened, a tip, a change). Empty = remove.", (m[key] && m[key].text) || "");
+      if (v === null) return;
+      const now = new Date();
+      m[key] = { text: v.trim(), at: now.toISOString(), lt: now.toTimeString().slice(0, 5) };
+      save(s);
     },
     jAsk(d, id) {   // a note to the overnight polisher; it re-polishes this note at the next nightly sync
       const s = state(), n = (jEntry(s, d).notes || []).find(x => x.id === id); if (!n) return;

@@ -465,3 +465,6 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .jde { font-size: .88rem; background: rgba(224,175,104,.14); border-radius: 8px; padding: 4px 8px; margin: 4px 0 6px; }
 .jask { font-size: .8rem; color: var(--muted); margin-top: 2px; }
 #jask { font-size: .85rem; }
+
+/* comments under planned stops */
+.snote { font-size: .85rem; background: rgba(122,162,247,.12); border-left: 3px solid #7AA2F7; border-radius: 6px; padding: 3px 8px; margin-top: 4px; }

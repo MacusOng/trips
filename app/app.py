@@ -383,6 +383,7 @@ def server(input, output, session):
 
     def stop_list(day, today_view=False):
         ticks = tstate("stops")
+        snotes = tstate("snotes") or {}
         rows = []
         seq = day_stops(day)
         for key, s, moved_from in seq:
@@ -407,7 +408,11 @@ def server(input, output, session):
                 sk = (f' <span class="movedtag">{"✖️ not done ·" if s.get("moved_kind") == "missed" else "➡️ not done ·"} {esc(mvd)}</span>') + sk
             mv = (f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
                   + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
-            sk += mv
+            sn = (snotes.get(key) or {}) if isinstance(snotes.get(key), dict) else {}
+            sk += mv + (f' <a class="skp" href="#" onclick="TripApp.sNote(\'{key}\');return false">💬 {"edit note" if sn.get("text") else "note"}</a>')
+            if sn.get("text"):
+                sk += (f'<div class="snote">💬 {esc(sn["text"]).replace(chr(10), "<br>")}'
+                       f'<span class="ms"> · {esc(sn.get("lt", ""))}</span></div>')
             rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
