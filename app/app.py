@@ -17,7 +17,9 @@ HERE = Path(__file__).parent
 ENC = {p.stem.replace(".enc", ""): json.loads(p.read_text()) for p in sorted((HERE / "trips").glob("*.enc.json"))}
 
 CITY_COL = {"Vancouver": "#3C5A8A", "Reykjavík": "#1B6E8C", "Amsterdam": "#CF5A26", "Berlin": "#96701A",
-            "Potsdam": "#96701A", "Penang": "#2E7D5B"}
+            "Potsdam": "#96701A", "Penang": "#2E7D5B", "Antwerp": "#B8336A", "Rotterdam": "#B8336A"}
+CITY_FLAG = {"Vancouver": "🇨🇦", "Reykjavík": "🇮🇸", "Amsterdam": "🇳🇱", "Rotterdam": "🇳🇱", "Antwerp": "🇧🇪", "Brussels": "🇧🇪",
+             "Berlin": "🇩🇪", "Potsdam": "🇩🇪", "Penang": "🇲🇾"}
 # spending categories (order = dropdown order) and their treemap colours
 CATS = ["Groceries", "Eating out", "Transit", "Entry", "Passes", "Lodging", "Books & stationery", "Souvenir", "Fees / baggage", "Other"]
 CAT_COL = {"Groceries": "#4C9A2A", "Eating out": "#E07B39", "Transit": "#2E86AB", "Entry": "#8E44AD", "Passes": "#C0392B",
@@ -566,7 +568,7 @@ def server(input, output, session):
         for d in t["days"]:
             c = d["city"]
             if c != last_city:
-                out.append(f'<span class="dgrp" style="--c:{CITY_COL.get(c, "#555")}">{esc(c)}</span>')
+                out.append(f'<span class="dgrp" style="--c:{CITY_COL.get(c, "#555")}">{CITY_FLAG.get(c, "")} {esc(c)}</span>')
                 last_city = c
             dt = date.fromisoformat(d["date"])
             on = " on" if d["date"] == sel else ""
