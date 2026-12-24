@@ -108,7 +108,9 @@ app_ui = ui.page_fluid(
                              '<input type="file" id="rcpt" accept="image/*" capture="environment" hidden '
                              'onchange="TripApp.scan(this)"></label>'
                              '<div id="scan_box" class="scanbox"><img id="scan_prev" alt=""><div id="scan_msg"></div>'
-                             '<a href="#" onclick="TripApp.clearScan();return false">✕ discard photo</a></div></div>'
+                             '<a href="#" onclick="TripApp.clearScan();return false">✕ discard photos</a>'
+                             '<label class="btn btn-sm btn-outline-secondary mb-0 ms-2">+ more photos<input type="file" accept="image/*" multiple hidden onchange="TripApp.scanMore(this)"></label>'
+                             '<div id="scan_more" class="jthumbs w-100"></div></div></div>'
                              '<details class="paste"><summary>📋 Paste a bank alert, SMS or Wallet text</summary>'
                              '<textarea id="alert_txt" class="form-control" rows="3" placeholder="e.g. A purchase of EUR 12.40 at REWE was made on your card ending 3604"></textarea>'
                              '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="TripApp.fromText()">Fill the form</button>'
@@ -940,8 +942,9 @@ def server(input, output, session):
             sub = sum(to_cur(e, cur) for e in its)
             rows_ = []
             for e in its:
-                rc = (f'<span class="src rc" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\')"><span class="jth xs" data-rid="{esc(e["rid"])}"><img alt=""></span>🧾</span>'
-                      if e.get("rid") else ('<span class="src bk">🏦</span>' if e.get("cadset") == "bank" else '<span class="src mn">✍️</span>'))
+                rr = e.get("rids") or ([e["rid"]] if e.get("rid") else [])
+                rc = (f'<span class="src rc" onclick="TripApp.showReceipts(\'{esc(",".join(rr))}\')"><span class="jth xs" data-rid="{esc(rr[0])}"><img alt=""></span>🧾{"×" + str(len(rr)) if len(rr) > 1 else ""}</span>'
+                      if rr else ('<span class="src bk">🏦</span>' if e.get("cadset") == "bank" else '<span class="src mn">✍️</span>'))
                 orig = "" if e["cur"] == cur else f'<small>{e["amt"]:g} {esc(e["cur"])}</small>'
                 rows_.append(f'<div class="tmi2"><div><b>{esc(e.get("shop") or e.get("note") or "—")}</b>'
                              f'<small>{fmt_day(e["date"])}{(" · " + esc(e["note"])) if e.get("shop") and e.get("note") else ""}</small></div>'
@@ -1040,9 +1043,10 @@ def server(input, output, session):
             h += f'<div class="ms">Before the trip: €{sum(to_eur(e) for e in ex if exp_city(e) == "Before trip"):.0f} logged.</div>'
 
         def src_badge(e):
-            if e.get("rid"):
-                return (f'<span class="src rc" onclick="TripApp.showReceipt(\'{esc(e["rid"])}\')">'
-                        f'<span class="jth xs" data-rid="{esc(e["rid"])}"><img alt=""></span>🧾 receipt</span>')
+            rr = e.get("rids") or ([e["rid"]] if e.get("rid") else [])
+            if rr:
+                return (f'<span class="src rc" onclick="TripApp.showReceipts(\'{esc(",".join(rr))}\')">'
+                        f'<span class="jth xs" data-rid="{esc(rr[0])}"><img alt=""></span>🧾 {"receipt" if len(rr) == 1 else str(len(rr)) + " photos"}</span>')
             if e.get("cadset") == "bank":
                 return '<span class="src bk">🏦 bank alert only</span>'
             return '<span class="src mn">✍️ no receipt</span>'

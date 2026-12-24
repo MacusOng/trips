@@ -468,3 +468,15 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 
 /* comments under planned stops */
 .snote { font-size: .85rem; background: rgba(122,162,247,.12); border-left: 3px solid #7AA2F7; border-radius: 6px; padding: 3px 8px; margin-top: 4px; }
+
+/* several photos per receipt / pass */
+.rcview.multi { justify-content: flex-start; overflow-y: auto; }
+.rcview.multi figure, .ppview.multi figure { margin: 0 0 10px; text-align: center; }
+.rcview.multi figcaption { font-size: .8rem; opacity: .8; }
+.rcclose { padding: 10px 16px; border: 1px solid rgba(255,255,255,.5); border-radius: 8px; margin: 6px 0 24px; }
+.ppview.multi { justify-content: flex-start; overflow-y: auto; padding-bottom: 80px; }
+.pppages { width: 100%; }
+.ppview.multi figcaption { font-size: .8rem; color: #555; }
+#scan_more { margin-top: 6px; }
+.ppbar { left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.ppbar .btn { padding: 6px 12px; white-space: nowrap; }

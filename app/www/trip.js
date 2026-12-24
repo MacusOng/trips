@@ -221,7 +221,7 @@
     for (const el of document.querySelectorAll(".jth[data-rid]")) {
       const img = el.querySelector("img"); if (!img || img.src) continue;
       try { const b = await idbDo("readonly", st => st.get(el.dataset.rid)); if (b) img.src = URL.createObjectURL(b); } catch (e) {}
-      img.onclick = ev => { ev.stopPropagation(); window.TripApp.showReceipt(el.dataset.rid); };
+      if (!el.closest(".src")) img.onclick = ev => { ev.stopPropagation(); window.TripApp.showReceipt(el.dataset.rid); };   // badges open all photos
     }
   }
   $(document).on("shiny:value", e => {
@@ -290,7 +290,15 @@
       if (dead.has(k)) { await idbDo("readwrite", st => st.delete(k)); continue; }
       if (up.has(k) && rmap.has(fn)) continue;
       const r = await idbDo("readonly", st => st.get(k)); if (!r || !r.m) continue;   // labelled the next time Passes is unlocked
-      const body = new Blob(['{"iv":"', toB64(r.iv), '","type":"', r.type || "image/jpeg", '","m":"', r.m, '","ct":"', await blobB64(new Blob([r.ct])), '"}']);
+      const parts = ['{"iv":"', toB64(r.iv), '","type":"', r.type || "image/jpeg", '","m":"', r.m, '","ct":"', await blobB64(new Blob([r.ct])), '"'];
+      if (r.pages && r.pages.length) {   // extra pages, each encrypted on its own
+        parts.push(',"pages":[');
+        for (let n = 0; n < r.pages.length; n++) { const g = r.pages[n];
+          parts.push((n ? "," : "") + '{"iv":"', toB64(g.iv), '","type":"', g.type || "image/jpeg", '","ct":"', await blobB64(new Blob([g.ct])), '"}'); }
+        parts.push(']');
+      }
+      parts.push('}');
+      const body = new Blob(parts);
       await gh("PUT", `${base}/passes/${fn}.json`, { message: "pass (encrypted)", content: await blobB64(body), ...(rmap.has(fn) ? { sha: rmap.get(fn) } : {}) });
       up.add(k); ls.set(GH_PPUP, JSON.stringify([...up]));
     }
@@ -300,7 +308,8 @@
       if (dead.has(k)) { await gh("DELETE", `${base}/passes/${fn}.json`, { message: "pass deleted", sha }); continue; }
       if (have.has(k)) continue;
       const o = JSON.parse(await ghRaw(`${base}/passes/${fn}.json`));
-      await idbDo("readwrite", st => st.put({ iv: b64(o.iv), ct: b64(o.ct).buffer, type: o.type, m: o.m }, k));
+      await idbDo("readwrite", st => st.put({ iv: b64(o.iv), ct: b64(o.ct).buffer, type: o.type, m: o.m,
+        ...(o.pages ? { pages: o.pages.map(g => ({ iv: b64(g.iv), ct: b64(g.ct).buffer, type: g.type })) } : {}) }, k));
       up.add(k); pulled++;
     }
     ls.set(GH_PPUP, JSON.stringify([...up]));
@@ -355,9 +364,16 @@
     }
     return out;
   }
+  const exRids = e => (e.rids && e.rids.length ? e.rids : (e.rid ? [e.rid] : []));   // all receipt photos of an expense
+  let pendingMore = [];   // extra photos for the receipt being added
+  function renderMore() {
+    const box = document.getElementById("scan_more"); if (!box) return;
+    box.innerHTML = pendingMore.map(r => `<span class="jth" data-rid="${r}"><img alt=""><a href="#" onclick="TripApp.dropMore('${r}');return false">✕</a></span>`).join("");
+    fillThumbs(); Shiny.setInputValue("rid_more", pendingMore.join(","));
+  }
   function photoIds(s) {
     const ids = new Set();
-    for (const t of Object.values(s.expenses || {})) for (const e of t) if (e.rid) ids.add(e.rid);
+    for (const t of Object.values(s.expenses || {})) for (const e of t) for (const r of exRids(e)) ids.add(r);
     for (const t of Object.values(s.gifts || {})) for (const g of t) if (g.rid) ids.add(g.rid);
     for (const t of Object.values(s.journal || {})) for (const e of Object.values(t)) {
       for (const r of e.photos || []) ids.add(r);
@@ -405,9 +421,10 @@
     // each stored pass carries its own encrypted label (m) so the backup can rebuild the list on any phone
     let stored = [];
     try { stored = ((await idbDo("readonly", st => st.getAllKeys())) || []).filter(k => String(k).startsWith("pass:")); } catch (e) {}
-    let changed = false; const byId = new Map(list.map(p => [p.id, p]));
+    let changed = false; const byId = new Map(list.map(p => [p.id, p])), npg = {};
     for (const k of stored) {
       const r = await idbDo("readonly", st => st.get(k)); if (!r) continue;
+      npg[k] = 1 + ((r.pages || []).length);
       const p = byId.get(k);
       if (p && !r.m) { r.m = await encS(ppKey, JSON.stringify({ title: p.title, date: p.date })); await idbDo("readwrite", st => st.put(r, k)); ppUpDrop(k); }
       else if (!p && r.m) { try { const m = JSON.parse(await decS(ppKey, r.m)); const np = { id: k, title: m.title, date: m.date }; list.push(np); byId.set(k, np); changed = true; } catch (e) {} }
@@ -421,7 +438,7 @@
     const nice = x => new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
     let h = `<div class="d-flex justify-content-between align-items-center mb-2"><b>🎫 Passes ${ppFilter ? "· " + nice(ppFilter) : ""}</b>
       <span>${ppFilter ? '<a href="#" onclick="TripApp.openPasses(null);return false">show all</a> · ' : ""}<a href="#" onclick="TripApp.ppLock();return false">🔒 lock</a></span></div>`;
-    h += shown.length ? shown.map(p => `<div class="pass" onclick="TripApp.ppShow('${p.id}')"><div><b>${escH(p.title)}</b><div class="ms">${nice(p.date)}</div></div><span>Show ›</span></div>`).join("")
+    h += shown.length ? shown.map(p => `<div class="pass" onclick="TripApp.ppShow('${p.id}')"><div><b>${escH(p.title)}</b><div class="ms">${nice(p.date)}${npg[p.id] > 1 ? ` · ${npg[p.id]} pages` : ""}</div></div><span>Show ›</span></div>`).join("")
                       : (ppFilter && list.length
                           ? `<div class="card p-3 mb-2"><b>No passes for ${nice(ppFilter)}.</b> You have <b>${list.length}</b> pass${list.length > 1 ? "es" : ""} on other days — <a href="#" onclick="TripApp.openPasses(null);return false">show all ›</a></div>`
                           : `<p class="muted">No passes${ppFilter ? " for this day" : ""} yet.</p>`);
@@ -432,7 +449,7 @@
     h += `<div class="card p-3 mt-3"><b>Add a pass</b>
       <input id="pp_title" class="form-control mt-2" placeholder="e.g. FI696 YVR→KEF boarding pass">
       <input id="pp_date" type="date" class="form-control mt-2" value="${ppFilter || today}">
-      <label class="btn btn-outline-secondary w-100 mt-2">📷 Choose screenshot / photo<input type="file" accept="image/*" hidden onchange="TripApp.ppAdd(this)"></label>
+      <label class="btn btn-outline-secondary w-100 mt-2">📷 Choose screenshots / photos (pick several for a multi-page pass)<input type="file" accept="image/*" multiple hidden onchange="TripApp.ppAdd(this)"></label>
       <div class="ms">Encrypted with your passes passphrase on this phone, then backed up (still encrypted) to your private GitHub repo — GitHub never sees the image or the passphrase.</div></div>`;
     root.innerHTML = h;
   }
@@ -463,24 +480,48 @@
     ppLock() { ppKey = null; clearTimeout(ppTimer); const v = document.querySelector(".ppview"); if (v) v.remove(); renderPasses(); },
     openPasses(d) { ppFilter = d; const a = document.querySelector('a[data-value="passes"]'); if (a) a.click(); renderPasses(); },
     async ppAdd(input) {
-      const f = input.files && input.files[0]; input.value = ""; if (!f || !ppKey) return;
+      const files = [...(input.files || [])]; input.value = ""; if (!files.length || !ppKey) return;
+      const f = files[0];
       const title = (document.getElementById("pp_title").value || "Pass").trim(), date = document.getElementById("pp_date").value;
       const id = "pass:" + Date.now().toString(36);
       const enc = await encB(ppKey, await f.arrayBuffer());
       const m = await encS(ppKey, JSON.stringify({ title, date }));
-      await idbDo("readwrite", st => st.put({ iv: enc.iv, ct: enc.ct, type: f.type || "image/jpeg", m }, id));
+      const pages = [];
+      for (const g of files.slice(1)) { const e2 = await encB(ppKey, await g.arrayBuffer()); pages.push({ iv: e2.iv, ct: e2.ct, type: g.type || "image/jpeg" }); }
+      await idbDo("readwrite", st => st.put({ iv: enc.iv, ct: enc.ct, type: f.type || "image/jpeg", m, ...(pages.length ? { pages } : {}) }, id));
       const list = await ppMeta(); list.push({ id, title, date }); await ppSaveMeta(list); renderPasses();
       setTimeout(() => window.TripApp.ghSync(false), 1500);
     },
     async ppShow(id) {
       if (!ppKey) return; ppArm();
       const o = await idbDo("readonly", st => st.get(id)); if (!o) { alert("Pass not found on this phone."); return; }
-      const url = URL.createObjectURL(new Blob([await decB(ppKey, o)], { type: o.type }));
-      const v = document.createElement("div"); v.className = "ppview";
-      v.innerHTML = `<img src="${url}"><div class="ppbar"><button class="btn btn-light" onclick="this.closest('.ppview').remove()">Close</button>
+      const urls = [URL.createObjectURL(new Blob([await decB(ppKey, o)], { type: o.type }))];
+      for (const g of o.pages || []) urls.push(URL.createObjectURL(new Blob([await decB(ppKey, g)], { type: g.type })));
+      const old = document.querySelector(".ppview"); if (old) old.remove();
+      const v = document.createElement("div"); v.className = "ppview" + (urls.length > 1 ? " multi" : "");
+      v.innerHTML = `<div class="pppages">${urls.map((u, n) => `<figure><img src="${u}">${urls.length > 1 ? `<figcaption>${n + 1} / ${urls.length}${n ? ` · <a href="#" onclick="TripApp.ppPageDel('${id}',${n - 1});return false">remove page</a>` : ""}</figcaption>` : ""}</figure>`).join("")}</div>
+        <div class="ppbar"><button class="btn btn-light" onclick="this.closest('.ppview').remove()">Close</button>
+        <label class="btn btn-outline-primary mb-0 bg-white">+ Page<input type="file" accept="image/*" multiple hidden onchange="TripApp.ppAddPage('${id}',this)"></label>
         <button class="btn btn-outline-light" onclick="TripApp.ppRename('${id}')">Rename</button>
         <button class="btn btn-outline-light" onclick="TripApp.ppDel('${id}')">Delete</button></div>`;
       document.body.appendChild(v);
+    },
+    async ppAddPage(id, input) {   // add more screenshots to an existing pass
+      const files = [...(input.files || [])]; input.value = ""; if (!files.length || !ppKey) return;
+      const r = await idbDo("readonly", st => st.get(id)); if (!r) return;
+      r.pages = r.pages || [];
+      for (const g of files) { const e2 = await encB(ppKey, await g.arrayBuffer()); r.pages.push({ iv: e2.iv, ct: e2.ct, type: g.type || "image/jpeg" }); }
+      await idbDo("readwrite", st => st.put(r, id)); ppUpDrop(id);
+      setTimeout(() => window.TripApp.ghSync(false), 1500);
+      await this.ppShow(id); renderPasses();
+    },
+    async ppPageDel(id, n) {
+      if (!confirm("Remove this page from the pass?")) return;
+      const r = await idbDo("readonly", st => st.get(id)); if (!r || !r.pages) return;
+      r.pages.splice(n, 1); if (!r.pages.length) delete r.pages;
+      await idbDo("readwrite", st => st.put(r, id)); ppUpDrop(id);
+      setTimeout(() => window.TripApp.ghSync(false), 1500);
+      await this.ppShow(id); renderPasses();
     },
     async ppRecover() {
       if (!ppKey) return;
@@ -780,6 +821,22 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     clearScan() {
       if (pendingRid) idbDo("readwrite", st => st.delete(pendingRid));
       pendingRid = ""; Shiny.setInputValue("rid", ""); sBox().classList.remove("on"); sMsg("");
+      for (const r of pendingMore) idbDo("readwrite", st => st.delete(r)); pendingMore = []; renderMore();
+    },
+    async scanMore(input) {   // more pages of the same receipt / ticket (no OCR)
+      const files = [...(input.files || [])]; input.value = "";
+      for (const f of files) pendingMore.push(await savePhoto(f, 1600));
+      renderMore();
+    },
+    dropMore(rid) { pendingMore = pendingMore.filter(x => x !== rid); idbDo("readwrite", st => st.delete(rid)); renderMore(); },
+    async showReceipts(list) {   // all photos of one expense, swipe/scroll through them
+      const ids = String(list || "").split(",").filter(Boolean); if (!ids.length) return;
+      const urls = [];
+      for (const r of ids) { const b = await idbDo("readonly", st => st.get(r)); if (b) urls.push(URL.createObjectURL(b)); }
+      if (!urls.length) { alert("Those photos aren't on this phone."); return; }
+      const o = document.createElement("div"); o.className = "rcview multi"; o.onclick = ev => { if (ev.target === o || ev.target.classList.contains("rcclose")) o.remove(); };
+      o.innerHTML = urls.map((u, n) => `<figure><img src="${u}"><figcaption>${n + 1} / ${urls.length}</figcaption></figure>`).join("") + `<div class="rcclose">Tap here to close</div>`;
+      document.body.appendChild(o);
     },
     async showReceipt(rid) {
       const blob = await idbDo("readonly", st => st.get(rid));
@@ -887,18 +944,19 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
         <label>Card CA$<input type="number" step="0.01" class="form-control form-control-sm" data-f="cad" value="${q(e.cad)}" placeholder="optional"></label>
         <label class="w">Company / shop<input class="form-control form-control-sm" data-f="shop" value="${q(e.shop)}"></label>
         <label class="w">Items / note<input class="form-control form-control-sm" data-f="note" value="${q(e.note)}"></label>
-        <label class="w">Receipt photo ${e.rid ? "(replaces the current one)" : "(optional)"}<input type="file" accept="image/*" class="form-control form-control-sm" data-f="rcpt"></label>
+        ${exRids(e).length ? `<div class="w"><div class="ms">Receipt photos (tap ✕ to remove)</div><div class="jthumbs">${exRids(e).map(r => `<span class="jth" data-rid="${r}"><img alt=""><a href="#" onclick="TripApp.exPhotoDel(${i},'${r}');return false">✕</a></span>`).join("")}</div></div>` : ""}
+        <label class="w">${exRids(e).length ? "Add more photos" : "Receipt photos (optional, pick several)"}<input type="file" accept="image/*" multiple class="form-control form-control-sm" data-f="rcpt"></label>
         ${e.sent ? '<div class="ms w">Already sent to your tracker — fix that row in the sheet too.</div>' : ""}
         <div class="w"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.saveExpense(${i})">Save</button>
         <button type="button" class="btn btn-sm btn-link" onclick="this.closest('tr').remove()">Cancel</button></div></div></td>`;
-      row.closest("tr").after(tr);
+      row.closest("tr").after(tr); fillThumbs();
     },
     async saveExpense(i) {
       const box = document.querySelector(`.exedit[data-i="${i}"]`); if (!box) return;
-      const f0 = box.querySelector('[data-f="rcpt"]'), file = f0 && f0.files && f0.files[0];
-      const newRid = file ? await savePhoto(file, 1600) : "";
+      const f0 = box.querySelector('[data-f="rcpt"]'), files = f0 && f0.files ? [...f0.files] : [];
+      const added = []; for (const f of files) added.push(await savePhoto(f, 1600));
       const s = state(), tid = window.__tid, e = (s.expenses[tid] || [])[i]; if (!e) return;
-      if (newRid) e.rid = newRid;
+      if (added.length) { e.rids = exRids(e).concat(added); e.rid = e.rids[0]; }
       const v = f => box.querySelector(`[data-f="${f}"]`).value;
       const amt = parseFloat(v("amt")); if (!(amt >= 0)) { alert("Type an amount — 0 is fine for something free."); return; }
       Object.assign(e, { date: v("date") || e.date, amt, cur: v("cur"), cat: v("cat"), pay: v("pay"),
@@ -911,7 +969,14 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const s = state(), tid = window.__tid, gone = (s.expenses[tid] || []).splice(i, 1)[0];
       if (gone && gone.id) { s.deleted = s.deleted || {}; s.deleted[tid] = s.deleted[tid] || { expenses: [], gifts: [] }; s.deleted[tid].expenses.push(gone.id); }
       save(s);
-      if (gone && gone.rid) idbDo("readwrite", st => st.delete(gone.rid));
+      if (gone) for (const r of exRids(gone)) idbDo("readwrite", st => st.delete(r));
+    },
+    exPhotoDel(i, rid) {
+      if (!confirm("Remove this photo from the expense?")) return;
+      const s = state(), tid = window.__tid, e = (s.expenses[tid] || [])[i]; if (!e) return;
+      e.rids = exRids(e).filter(x => x !== rid); e.rid = e.rids[0] || ""; if (!e.rids.length) delete e.rids;
+      e.edited = new Date().toISOString(); save(s);
+      const el = document.querySelector(`.exedit[data-i="${i}"] .jth[data-rid="${rid}"]`); if (el) el.remove();
     },
     exportCSV() {
       const s = state(), rows = [["trip", "date", "amount", "currency", "category", "paid", "note", "receipt", "card_cad"]];
@@ -1048,6 +1113,9 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     Shiny.addCustomMessageHandler("ghrepo", r => { window.__ghrepo = r; ghStatus(); setTimeout(() => window.TripApp.ghSync(false), 1500); });
     Shiny.addCustomMessageHandler("add_expense", e => {
       const s = state(), tid = window.__tid;
+      if (e.rid && pendingMore.length) e.rids = [e.rid, ...pendingMore];
+      else if (!e.rid && pendingMore.length) { e.rids = [...pendingMore]; e.rid = pendingMore[0]; }
+      pendingMore = []; renderMore();
       e.id = e.id || ("e" + Date.now().toString(36)); e.at = new Date().toISOString().slice(11, 16);
       s.expenses = s.expenses || {}; s.expenses[tid] = s.expenses[tid] || []; s.expenses[tid].push(e); save(s);
       const a = document.getElementById("amt"); if (a) a.value = "";
