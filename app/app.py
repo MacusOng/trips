@@ -350,7 +350,9 @@ def server(input, output, session):
                 if tgt != day["date"]:
                     continue
                 st2 = dict(st, time=m["time"]) if m.get("time") else st
-                (mine if d["date"] == day["date"] else incoming).append((k, st2, None if d["date"] == day["date"] else d["date"]))
+                retimed = d["date"] == day["date"] and m.get("time") and m["time"] != st.get("time")
+                # a stop you re-timed on its own day re-slots by its new time, like one moved in from another day
+                (mine if d["date"] == day["date"] and not retimed else incoming).append((k, st2, None if d["date"] == day["date"] else d["date"]))
         seq = list(mine)
         for item in incoming:   # moved in from another day: slot in by time, else at the end
             t = _mins(item[1]["time"]); pos = len(seq)
