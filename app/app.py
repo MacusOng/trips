@@ -1175,14 +1175,31 @@ def server(input, output, session):
                  f'<input type="file" accept="image/*" multiple hidden onchange="TripApp.addPhotos(this,\'{jd}\')"></label>'
                  f'<button type="button" class="btn btn-primary flex-fill" onclick="TripApp.saveJournal(\'{jd}\')">Save entry</button></div>'
                  f'<div id="jmsg" class="ms"></div></div>')
-            past = sorted(entries.items(), reverse=True)
+            jdays = tstate("jdays") or {}
+            snotes = tstate("snotes") or {}
+            dbd = {x["date"]: x for x in t["days"]}
+            # a day shows up when it has a journal note, a day story from the nightly sync, or a 💬 comment on a stop
+            all_d = (set(entries) | {d for d, v in jdays.items() if v and (v.get("story") or v.get("de"))}
+                     | {k.rsplit("_", 1)[0] for k, v in snotes.items() if (v or {}).get("text")})
+            past = [(d, entries.get(d, {})) for d in sorted(all_d, reverse=True)]
             if past:
                 h += ('<h5>Your entries</h5><div class="ms mb-2">✨ = lightly polished overnight · 📖 day story + 🇩🇪 word of the day are written '
-                      'at the nightly sync (22:36) · your original is always kept</div>')
-                jdays = tstate("jdays") or {}
+                      'at the nightly sync (22:36) · 💬 = your comments on that day\'s stops · your original is always kept</div>')
                 for d, e in past:
                     notes = jnotes(e, d)
-                    if not (notes or e.get("photos")):
+                    itn = ""
+                    if d in dbd:
+                        for key, st, _mf in day_stops(dbd[d]):
+                            sn = snotes.get(key) or {}
+                            if sn.get("text"):
+                                txt = st.get("text", "")
+                                txt = txt if len(txt) <= 70 else txt[:68].rstrip() + "…"
+                                itn += (f'<li><span class="tm">{esc(st.get("time", ""))}</span> {esc(txt)}'
+                                        f'<div class="snote">💬 {esc(sn["text"])} <span class="ms">{esc(sn.get("lt", ""))}</span></div></li>')
+                    if itn:
+                        itn = (f'<details class="jitn" data-keep="jitn_{d}" open><summary>📍 From your itinerary</summary>'
+                               f'<ul class="jitl">{itn}</ul></details>')
+                    if not (notes or e.get("photos") or itn or story_html(d, jdays.get(d))):
                         continue
                     ph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""></span>' for r in e.get("photos", [])[:6])
                     nh = ""
@@ -1208,7 +1225,7 @@ def server(input, output, session):
                                + f'{(chr(60) + "div class=" + chr(34) + "jthumbs" + chr(34) + ">" + nph + "</div>") if nph else ""}</div>')
                     h += (f'<div class="jent" style="--c:{CITY_COL.get(cbd.get(d, ""), "#888")}">'
                           f'<div class="ml" onclick="Shiny.setInputValue(\'jdate\',\'{d}\')"><b>{e.get("mood", "")} {fmt_day(d)}</b><span>{esc(cbd.get(d, ""))}</span></div>'
-                          f'{story_html(d, jdays.get(d))}{nh}<div class="jthumbs">{ph}</div></div>')
+                          f'{story_html(d, jdays.get(d))}{itn}{nh}<div class="jthumbs">{ph}</div></div>')
                 h += ('<button type="button" class="btn btn-outline-secondary w-100 mt-2" onclick="TripApp.exportJournal()">'
                       '⬇ Export journal (one page with photos)</button>')
             return ui.HTML(h)

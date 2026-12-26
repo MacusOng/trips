@@ -480,3 +480,8 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 #scan_more { margin-top: 6px; }
 .ppbar { left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; gap: 6px; }
 .ppbar .btn { padding: 6px 12px; white-space: nowrap; }
+
+/* journal: itinerary comments block */
+.jitn{margin:.4rem 0;font-size:.9rem}.jitn summary{cursor:pointer;color:var(--bs-secondary-color,#9aa)}
+.jitl{list-style:none;padding-left:0;margin:.3rem 0}.jitl li{padding:.25rem 0;border-bottom:1px dashed rgba(127,127,127,.25)}
+.jitl .tm{font-weight:600;margin-right:.35rem}.jitl .snote{margin-top:.15rem}
