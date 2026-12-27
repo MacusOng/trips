@@ -437,7 +437,10 @@ def server(input, output, session):
             cls = ("skipped" if skip else ("done" if done else "")) + (" carry" if s.get("carry") else "")
             if s.get("carry"):
                 sk = f' <span class="carrytag">↪ catch-up from {esc(s["carry"])}</span>' + sk
-            if s.get("optional"):
+            if s.get("station"):
+                cls += " stn"
+                sk = ' <span class="stntag"><span class="ubadge">U</span> U-Bahn photo stop · optional</span>' + sk
+            elif s.get("optional"):
                 cls += " opt"
                 sk = ' <span class="opttag">⭐ nice-to-hit · skip if you\'re tired or late</span>' + sk
             mvd = s.get("moved") if not done else None
