@@ -388,6 +388,33 @@ def server(input, output, session):
         return (f'<details class="origplan" data-keep="orig_{day["date"]}"><summary>🗒️ {esc(day.get("orig_label", "Original plan"))}'
                 f' · {len(o)} stops, {n_drop} dropped</summary><ol class="stops orig">{"".join(rows)}</ol></details>')
 
+    def pass_banner(d):
+        """Big banner: which pass to use (or buy) on day d — so you don't have to remember."""
+        t = trip()
+        lines = []
+        dd = date.fromisoformat(d)
+        for ps in t.get("passes", []):
+            st, en = date.fromisoformat(ps["start"]), date.fromisoformat(ps["end"])
+            n, tot = (dd - st).days + 1, (en - st).days + 1
+            if st <= dd <= en:
+                if n == 1:
+                    lines.append(f'<div class="pb go">🟢 <b>START TODAY: {ps["emoji"]} {esc(ps["name"])}</b>'
+                                 f'<div>{esc(ps.get("first", ""))}</div><div class="pu">{esc(ps.get("use", ""))}</div></div>')
+                elif dd == en:
+                    lines.append(f'<div class="pb last">🔴 <b>LAST DAY: {ps["emoji"]} {esc(ps["name"])}</b> · day {n} of {tot} — use it up!'
+                                 f'<div class="pu">{esc(ps.get("use", ""))}</div></div>')
+                else:
+                    lines.append(f'<div class="pb on">✅ <b>USE TODAY: {ps["emoji"]} {esc(ps["name"])}</b> · day {n} of {tot}'
+                                 f' (last day {fmt_day(ps["end"])})<div class="pu">{esc(ps.get("use", ""))}</div></div>')
+            elif 0 < (st - dd).days <= 2:
+                when = "TOMORROW" if (st - dd).days == 1 else f"in {(st - dd).days} days ({fmt_day(ps['start'])})"
+                lines.append(f'<div class="pb soon">⏳ <b>STARTS {when}: {ps["emoji"]} {esc(ps["name"])}</b>'
+                             f'<div>{esc(ps.get("buy", ""))}</div></div>')
+        tk = (t.get("day_tickets") or {}).get(d)
+        if tk:
+            lines.insert(0, f'<div class="pb tk">🎟️ <b>TICKET TODAY:</b> {esc(tk)}</div>')
+        return f'<div class="passban">{"".join(lines)}</div>' if lines else ""
+
     def stop_list(day, today_view=False):
         ticks = tstate("stops")
         snotes = tstate("snotes") or {}
@@ -443,7 +470,7 @@ def server(input, output, session):
         if any(day["date"] in g["dates"] for g in trip().get("books", [])):
             plink += (' <a class="passlink" href="#" onclick="TripApp.goBooks();return false">📚 Book shortlist</a>')
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
-                f'<div class="dt">{esc(day["title"])}</div></div>{warns}{note}'
+                f'<div class="dt">{esc(day["title"])}</div></div>{pass_banner(day["date"])}{warns}{note}'
                 + ('<div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
                 + f'{plink}<ol class="stops" data-date="{day["date"]}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
                 + orig_html(day)
