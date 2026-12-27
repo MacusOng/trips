@@ -782,6 +782,9 @@ def server(input, output, session):
         h = (f'<h5>{esc(dl["title"])}</h5><div class="pb tk" style="border-left:6px solid #0d6efd;padding:.5rem .7rem;border-radius:10px">'
              f'🎫 {esc(dl.get("card_days", ""))}</div><p class="ms mt-2">{esc(dl.get("intro", ""))}</p>')
         tot_save = 0.0
+        chk = tstate("checks") or {}
+        snotes = tstate("snotes") or {}
+        done_save = 0.0
         for key, lab in tiers:
             items = [x for x in dl["items"] if x["tier"] == key]
             if not items:
@@ -792,11 +795,24 @@ def server(input, output, session):
                 save = round(x["price"] - card, 2)
                 if key == "go":
                     tot_save += save
-                h += (f'<div class="deal {key}"><div class="dl1"><b>{esc(x["name"])}</b>'
+                dk = "deal_" + re.sub(r"[^a-z0-9]+", "-", x["name"].lower()).strip("-")
+                on = bool(chk.get(dk))
+                if on and key != "done":
+                    done_save += save
+                sn = snotes.get(dk) if isinstance(snotes.get(dk), dict) else {}
+                note = (f'<div class="snote">📝 {esc(sn["text"]).replace(chr(10), "<br>")}<span class="ms"> · {esc(sn.get("lt", ""))}</span></div>'
+                        if (sn or {}).get("text") else "")
+                h += (f'<div class="deal {key}{" checked" if on else ""}"><div class="dl1">'
+                      f'<label class="dchk"><input type="checkbox" {"checked" if on else ""} '
+                      f'onchange="TripApp.toggle(\'checks\',\'{dk}\',this.checked)"> <b>{esc(x["name"])}</b></label>'
                       f'<span class="dpr">€{x["price"]:.2f} → <b>€{card:.2f}</b> <span class="dpc">−{x["pct"]}%</span></span></div>'
+                      f'<div class="dsave">Saving: €{save:.2f}</div>'
                       f'<div class="ms">📍 {esc(x["area"])} · 🕒 {esc(x["hours"])}</div>'
-                      f'<div>🗓 <b>{esc(x["when"])}</b></div><div class="ms">{esc(x["why"])} · you save €{save:.2f}</div></div>')
-        h += f'<div class="ms mt-2">If you do every ⭐ pick, the card saves you about <b>€{tot_save:.0f}</b> on entry fees.</div>'
+                      f'<div>🗓 <b>{esc(x["when"])}</b></div><div class="ms">{esc(x["why"])}</div>'
+                      f'{note}<a class="skp" href="#" onclick="TripApp.sNote(\'{dk}\',\'Note / remark for {esc(x["name"]).replace(chr(39), "")}. Empty = remove.\');return false">'
+                      f'📝 {"edit note" if (sn or {}).get("text") else "add note"}</a></div>')
+        h += (f'<div class="dsave mt-2">Saving if you do every ⭐ pick: €{tot_save:.2f}</div>'
+              f'<div class="dsave got">Saved so far (ticked): €{done_save:.2f}</div>')
         h += ('<h6 class="mt-3">🏛️ Don\'t pay — your Museum Pass gets you in free (Tue 29–Thu 31)</h6><ul class="ms">'
               + "".join(f"<li>{esc(x)}</li>" for x in dl.get("pass_covered", [])) + "</ul>")
         h += ('<h6>🆓 Free for everyone anyway</h6><ul class="ms">'
@@ -1243,7 +1259,7 @@ def server(input, output, session):
             dbd = {x["date"]: x for x in t["days"]}
             # a day shows up when it has a journal note, a day story from the nightly sync, or a 💬 comment on a stop
             all_d = (set(entries) | {d for d, v in jdays.items() if v and (v.get("story") or v.get("de"))}
-                     | {k.rsplit("_", 1)[0] for k, v in snotes.items() if (v or {}).get("text")})
+                     | {k.rsplit("_", 1)[0] for k, v in snotes.items() if (v or {}).get("text") and re.match(r"\d{4}-\d{2}-\d{2}_", k)})
             past = [(d, entries.get(d, {})) for d in sorted(all_d, reverse=True)]
             if past:
                 h += ('<h5>Your entries</h5><div class="ms mb-2">✨ = lightly polished overnight · 📖 day story + 🇩🇪 word of the day are written '

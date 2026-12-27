@@ -505,3 +505,9 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .deal.done{border-color:#6c757d;opacity:.7}
 .deal .dl1{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .deal .dpr{white-space:nowrap}.deal .dpc{background:#19aa5a;color:#fff;border-radius:6px;padding:0 .3rem;font-size:.8rem;margin-left:.2rem}
+
+.deal .dsave,.dsave{font-weight:700;font-size:1.02rem;color:#19aa5a;margin:.15rem 0}
+.dsave.got{color:#0d6efd}
+.deal .dchk{display:flex;align-items:center;gap:.35rem;margin:0;cursor:pointer}
+.deal .dchk input{width:1.15rem;height:1.15rem}
+.deal.checked{opacity:.75}.deal.checked .dchk b{text-decoration:line-through}

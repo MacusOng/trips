@@ -655,9 +655,9 @@
       if (i >= 0) cur.splice(i, 1); else cur.push(m);
       box.dataset.moods = cur.join("|"); box.dataset.touched = "1"; btn.classList.toggle("on", i < 0);
     },
-    sNote(key) {   // a comment / remark under a planned stop ("got the 11:00 cruise instead")
+    sNote(key, label) {   // a comment / remark under a planned stop ("got the 11:00 cruise instead") — also used for Deals notes
       const s = state(), tid = window.__tid; s.snotes = s.snotes || {}; const m = s.snotes[tid] = s.snotes[tid] || {};
-      const v = prompt("Comment for this stop (what actually happened, a tip, a change). Empty = remove.", (m[key] && m[key].text) || "");
+      const v = prompt(label || "Comment for this stop (what actually happened, a tip, a change). Empty = remove.", (m[key] && m[key].text) || "");
       if (v === null) return;
       const now = new Date();
       m[key] = { text: v.trim(), at: now.toISOString(), lt: now.toTimeString().slice(0, 5) };
