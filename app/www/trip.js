@@ -962,7 +962,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const s = state(), tid = window.__tid, e = (s.expenses[tid] || [])[i]; if (!e) return;
       if (added.length) { e.rids = exRids(e).concat(added); e.rid = e.rids[0]; }
       const v = f => box.querySelector(`[data-f="${f}"]`).value;
-      const amt = parseFloat(v("amt")); if (!(amt >= 0)) { alert("Type an amount — 0 is fine for something free."); return; }
+      const amt = parseFloat(v("amt")); if (isNaN(amt)) { alert("Type an amount — 0 is fine for something free, −5 for a €5 refund."); return; }
       Object.assign(e, { date: v("date") || e.date, amt, cur: v("cur"), cat: v("cat"), pay: v("pay"),
                          shop: v("shop").trim(), note: v("note").trim(), edited: new Date().toISOString() });
       const cad = parseFloat(v("cad")); if (cad > 0) { if (cad !== e.cad) { e.cad = cad; e.cadset = "me"; } } else if (e.cadset === "me") { delete e.cad; delete e.cadset; }

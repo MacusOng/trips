@@ -115,14 +115,14 @@ app_ui = ui.page_fluid(
                              '<textarea id="alert_txt" class="form-control" rows="3" placeholder="e.g. A purchase of EUR 12.40 at REWE was made on your card ending 3604"></textarea>'
                              '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="TripApp.fromText()">Fill the form</button>'
                              '<span id="paste_msg" class="small muted ms-2"></span></details>'),
-                     ui.row(ui.column(5, ui.input_numeric("amt", "Amount", None, min=0, step=0.5)),
+                     ui.row(ui.column(5, ui.input_numeric("amt", "Amount (− for a refund)", None, step=0.5)),
                             ui.column(3, ui.input_select("cur", "Cur", ["EUR", "ISK", "CAD", "USD", "MYR"])),
                             ui.column(4, ui.input_select("cat", "Type", CATS))),
                      ui.row(ui.column(7, ui.input_text("shop", None, placeholder="Company / shop")),
                             ui.column(5, ui.input_date("exdate", None, format="d M"))),
                      ui.input_text("note", None, placeholder="What did you buy? e.g. hot dog + Coke"),
                      ui.row(ui.column(4, ui.input_select("pay", "Paid with", ["Cash", "Card"])),
-                            ui.column(4, ui.input_numeric("cad", "Card CA$", None, min=0, step=0.01)),
+                            ui.column(4, ui.input_numeric("cad", "Card CA$", None, step=0.01)),
                             ui.column(4, ui.input_action_button("add", "Add", class_="btn-primary w-100 mt-4"))),
                      ui.div("Card CA$ is optional — what your bank charged (from the Scotiabank alert). Leave it blank and the nightly sync fills it in when it matches the alert.", class_="ms"),
                      class_="card p-3 mb-3"),
@@ -908,9 +908,11 @@ def server(input, output, session):
     @reactive.event(input.add)
     async def _add():
         a = input.amt()
-        if a is None or a < 0:   # 0 is fine (a free entry or freebie you want on record)
-            ui.notification_show("Type an amount first — 0 is fine for something free.", duration=4, type="warning")
+        if a is None:   # 0 is fine (a free entry or freebie); a minus amount is a refund (VAT back, deposit, Pfand…)
+            ui.notification_show("Type an amount first — 0 is fine for something free, −5 for a €5 refund.", duration=4, type="warning")
             return
+        if a < 0:
+            ui.notification_show(f"Logged as a refund: {a:g} — it comes off your totals.", duration=3)
         d = input.exdate()
         await session.send_custom_message("add_expense", dict(
             date=str(d) if d else today_str(), amt=float(input.amt()), cur=input.cur(), cat=input.cat(),
@@ -987,6 +989,8 @@ def server(input, output, session):
         for e in sel:
             c = e.get("cat") or "Other"
             bycat[c] = bycat.get(c, 0) + to_cur(e, cur); cnt[c] = cnt.get(c, 0) + 1
+        refunds = sum(to_cur(e, cur) for e in sel if (e.get("amt") or 0) < 0)
+        bycat = {k: v for k, v in bycat.items() if v > 0}   # a refund nets off its category; a category refunded to ≤0 drops out of the map
         tot = sum(bycat.values())
         seg = lambda k, lab, cur_v: (f'<button class="btn btn-sm {"btn-dark" if cur_v == k else "btn-outline-secondary"}" '
                                      f'onclick="TripApp.tm(\'{"scope" if lab != "cur" else "cur"}\',\'{k}\')">')
@@ -1000,6 +1004,8 @@ def server(input, output, session):
         if not sel or tot <= 0:
             return f'<h5 class="mt-3">Where the money went</h5>{ctrl}{nav}<div class="pnote">Nothing logged here yet.</div>'
         items = sorted(bycat.items(), key=lambda kv: -kv[1])
+        if refunds:
+            note += f'<div class="ms refundnote">↩️ Refunds in this view: <b>{fmt(refunds)}</b> — already taken off the totals below.</div>'
         pick = getin("tm_cat") or ""
         tiles = []
         for k, x, y, w, h in squarify(items):
