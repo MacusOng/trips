@@ -496,3 +496,12 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .passban .last{background:rgba(220,53,69,.16);border-color:#dc3545}
 .passban .soon{background:rgba(255,193,7,.18);border-color:#ffc107}
 .passban .tk{background:rgba(13,110,253,.14);border-color:#0d6efd}
+
+/* deals tab */
+.deal{border-radius:10px;padding:.55rem .7rem;margin:.4rem 0;border-left:6px solid #888;background:rgba(127,127,127,.08)}
+.deal.go{border-color:#19aa5a;background:rgba(25,170,90,.10)}
+.deal.maybe{border-color:#ffc107;background:rgba(255,193,7,.10)}
+.deal.skip{border-color:#dc3545;background:rgba(220,53,69,.08);opacity:.85}
+.deal.done{border-color:#6c757d;opacity:.7}
+.deal .dl1{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.deal .dpr{white-space:nowrap}.deal .dpc{background:#19aa5a;color:#fff;border-radius:6px;padding:0 .3rem;font-size:.8rem;margin-left:.2rem}

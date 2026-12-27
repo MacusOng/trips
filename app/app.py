@@ -129,6 +129,7 @@ app_ui = ui.page_fluid(
                  ui.output_ui("spend"), value="spend"),
     ui.nav_panel("🍽 Eats", ui.output_ui("eats_ui"), value="eats"),
     ui.nav_panel("🎫 Passes", ui.div(id="passes_root", class_="passes"), value="passes"),
+    ui.nav_panel("💸 Deals", ui.output_ui("deals_ui"), value="deals"),
     ui.nav_panel("📓 Journal",
                  ui.input_radio_buttons("jmode", None, {"journal": "📓 Journal", "gifts": "🎁 Souvenirs"}, selected="journal", inline=True),
                  ui.output_ui("journal"), value="journal"),
@@ -410,6 +411,9 @@ def server(input, output, session):
                 when = "TOMORROW" if (st - dd).days == 1 else f"in {(st - dd).days} days ({fmt_day(ps['start'])})"
                 lines.append(f'<div class="pb soon">⏳ <b>STARTS {when}: {ps["emoji"]} {esc(ps["name"])}</b>'
                              f'<div>{esc(ps.get("buy", ""))}</div></div>')
+        if lines and t.get("deals") and any("WelcomeCard" in ps["name"] for ps in t.get("passes", [])
+                                           if 0 <= (date.fromisoformat(ps["start"]) - dd).days <= 2 or ps["start"] <= d <= ps["end"]):
+            lines.append('<a class="passlink" href="#" onclick="TripApp.goDeals();return false">💸 Which museums are worth paying for with the WelcomeCard? →</a>')
         tk = (t.get("day_tickets") or {}).get(d)
         if tk:
             lines.insert(0, f'<div class="pb tk">🎟️ <b>TICKET TODAY:</b> {esc(tk)}</div>')
@@ -766,6 +770,38 @@ def server(input, output, session):
     def eat_key(name):
         import hashlib
         return "e" + hashlib.sha1(" ".join(name.lower().split()).encode()).hexdigest()[:8]
+
+    @render.ui
+    def deals_ui():
+        t = trip()
+        dl = (t or {}).get("deals")
+        if not dl:
+            return ui.HTML('<p class="text-muted">No deals list for this trip.</p>')
+        tiers = [("go", "⭐ Worth paying for (with the card)"), ("maybe", "🤔 Maybe, if it fits your day"),
+                 ("skip", "👎 Skip"), ("done", "✅ Today (before the card starts)")]
+        h = (f'<h5>{esc(dl["title"])}</h5><div class="pb tk" style="border-left:6px solid #0d6efd;padding:.5rem .7rem;border-radius:10px">'
+             f'🎫 {esc(dl.get("card_days", ""))}</div><p class="ms mt-2">{esc(dl.get("intro", ""))}</p>')
+        tot_save = 0.0
+        for key, lab in tiers:
+            items = [x for x in dl["items"] if x["tier"] == key]
+            if not items:
+                continue
+            h += f'<h6 class="mt-3">{lab}</h6>'
+            for x in items:
+                card = round(x["price"] * (100 - x["pct"]) / 100, 2)
+                save = round(x["price"] - card, 2)
+                if key == "go":
+                    tot_save += save
+                h += (f'<div class="deal {key}"><div class="dl1"><b>{esc(x["name"])}</b>'
+                      f'<span class="dpr">€{x["price"]:.2f} → <b>€{card:.2f}</b> <span class="dpc">−{x["pct"]}%</span></span></div>'
+                      f'<div class="ms">📍 {esc(x["area"])} · 🕒 {esc(x["hours"])}</div>'
+                      f'<div>🗓 <b>{esc(x["when"])}</b></div><div class="ms">{esc(x["why"])} · you save €{save:.2f}</div></div>')
+        h += f'<div class="ms mt-2">If you do every ⭐ pick, the card saves you about <b>€{tot_save:.0f}</b> on entry fees.</div>'
+        h += ('<h6 class="mt-3">🏛️ Don\'t pay — your Museum Pass gets you in free (Tue 29–Thu 31)</h6><ul class="ms">'
+              + "".join(f"<li>{esc(x)}</li>" for x in dl.get("pass_covered", [])) + "</ul>")
+        h += ('<h6>🆓 Free for everyone anyway</h6><ul class="ms">'
+              + "".join(f"<li>{esc(x)}</li>" for x in dl.get("free", [])) + "</ul>")
+        return ui.HTML(h)
 
     @render.ui
     def eats_ui():

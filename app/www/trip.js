@@ -852,6 +852,10 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       if (p) open(p, document.getElementById("remember").checked, false);
     },
     lock() { ls.del(PASS_KEY); location.reload(); },
+    goDeals() {
+      const a = document.querySelector('a[data-value="deals"]'); if (a) a.click();
+      setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 200);
+    },
     goBooks() {
       const a = document.querySelector('a[data-value="todo"]'); if (a) a.click();
       setTimeout(() => { const d = document.querySelector('details[id^="books_"][open]') || document.getElementById("books_top"); if (d) d.scrollIntoView({ behavior: "smooth", block: "start" }); }, 300);
