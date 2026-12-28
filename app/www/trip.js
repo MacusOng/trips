@@ -182,6 +182,71 @@
   }
 
   // ---------- journal + souvenirs helpers
+
+  // ---------- books: photo -> barcode/ISBN (BarcodeDetector or OCR) -> Google Books / Open Library -> prefill
+  const bMsg = t => { const m = document.getElementById("b_scan"); if (m) m.textContent = t; };
+  const bVal = id => ((document.getElementById(id) || {}).value || "").trim();
+  const bSet = (id, v) => { const el = document.getElementById(id); if (el && v && (!el.value.trim() || el.value === el.dataset.autov)) { el.value = v; el.dataset.autov = v; } };
+  function isbnOk(d) {
+    if (/^97[89]\d{10}$/.test(d)) { let t = 0; for (let i = 0; i < 12; i++) t += +d[i] * (i % 2 ? 3 : 1); return (10 - t % 10) % 10 === +d[12]; }
+    if (/^\d{9}[\dX]$/.test(d)) { let t = 0; for (let i = 0; i < 10; i++) t += (d[i] === "X" ? 10 : +d[i]) * (10 - i); return t % 11 === 0; }
+    return false;
+  }
+  function findIsbn(text) {
+    const t = text.toUpperCase().replace(/[OÖ](?=\d)|(?<=\d)[OÖ]/g, "0").replace(/(?<=\d)[IL|]|[IL|](?=\d)/g, "1");
+    for (const m of t.matchAll(/(97[89][\d\-– ]{10,17}|\b\d[\d\-– ]{8,12}[\dX]\b)/g)) {
+      const d = m[1].replace(/[^\dX]/g, ""); if (isbnOk(d)) return d;
+    }
+    return "";
+  }
+  function findPrice(text) {
+    const m = text.match(/(?:€|EUR)\s?(\d{1,3}[.,]\d{2})|(\d{1,3}[.,]\d{2})\s?(?:€|EUR)/i)
+      || text.match(/(?:\(D\)|\bD\b)\s?(\d{1,3}[.,]\d{2})/);
+    return m ? parseFloat((m[1] || m[2]).replace(",", ".")) : null;
+  }
+  async function lookupBook(q) {
+    try {
+      const r = await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=1&q=" + encodeURIComponent(q));
+      const v = ((await r.json()).items || [])[0]; if (v) { const i = v.volumeInfo || {};
+        return { title: [i.title, i.subtitle].filter(Boolean).join(": "), author: (i.authors || []).join(", "), year: (i.publishedDate || "").slice(0, 4) }; }
+    } catch (e) {}
+    const isbn = (q.match(/^isbn:(\S+)/) || [])[1]; if (!isbn) return null;
+    try {
+      const r = await fetch(`https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:${isbn}`);
+      const v = (await r.json())["ISBN:" + isbn]; if (v) return { title: v.title, author: (v.authors || []).map(a => a.name).join(", "), year: (v.publish_date || "").slice(-4) };
+    } catch (e) {}
+    return null;
+  }
+  function coverGuess(text) {
+    const lines = text.split("\n").map(l => l.replace(/[^\p{L}\p{N}'’&:,.\- ]/gu, "").trim())
+      .filter(l => (l.match(/\p{L}/gu) || []).length >= 3 && !/isbn|verlag|€|eur\b|www\.|roman$/i.test(l));
+    return lines.slice(0, 3).join(" ").split(/\s+/).slice(0, 8).join(" ");
+  }
+  async function readBook(file) {
+    const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+    let isbn = "", text = "";
+    if ("BarcodeDetector" in window) {
+      try { const bd = new BarcodeDetector({ formats: ["ean_13"] });
+        for (const c of await bd.detect(shrink(img, 1600, false))) if (isbnOk(c.rawValue) && /^97[89]/.test(c.rawValue)) { isbn = c.rawValue; break; }
+      } catch (e) {}
+    }
+    if (!isbn) {
+      bMsg("Loading the reader… (first time ~11 MB, then saved)");
+      const w = await getOcr(t => bMsg(t.replace("Reading receipt", "Reading book")));
+      bMsg("Reading book…"); text = (await w.recognize(shrink(img, 1800, true))).data.text;
+      isbn = findIsbn(text);
+      const pr = findPrice(text); if (pr != null && !bVal("b_amt")) bSet("b_amt", String(pr));
+    }
+    let hit = null, how = "";
+    if (isbn) { bMsg(`ISBN ${isbn} — looking it up…`); hit = await lookupBook("isbn:" + isbn); how = "ISBN " + isbn; }
+    if (!hit && text) { const g = coverGuess(text); if (g) { bMsg("Searching for the cover text…"); hit = await lookupBook(g); how = "cover text (best guess)"; } }
+    if (isbn) { const n = document.getElementById("b_note"); if (n && !/isbn/i.test(n.value)) n.value = (n.value ? n.value + " · " : "") + "ISBN " + isbn; }
+    if (hit) { bSet("b_title", hit.title); bSet("b_author", hit.author);
+      bMsg(`✓ Found from ${how}: ${hit.title}${hit.author ? " — " + hit.author : ""}${hit.year ? " (" + hit.year + ")" : ""}. Check it, then Save.`); }
+    else if (isbn) bMsg(`ISBN ${isbn} saved, but no match online (no signal?). Type the title, or try again later.`);
+    else if (text) { bSet("b_title", coverGuess(text).slice(0, 80)); bMsg("Couldn't match it online — filled what I could read. Tip: snap the barcode on the back."); }
+    else bMsg("Nothing readable — type it in. Tip: snap the barcode on the back.");
+  }
   let giftRid = "", bookRids = [];
   function renderBookPend() {
     const box = document.getElementById("b_pend"); if (!box) return;
@@ -759,6 +824,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     async bookPhoto(input) {
       const f = input.files && input.files[0]; input.value = ""; if (!f) return;
       bookRids.push(await savePhoto(f, 1100)); renderBookPend();
+      try { await readBook(f); } catch (e) { console.error("book read failed", e); bMsg("Couldn't read it here — type it in, the photo is kept."); }
     },
     dropBookPhoto(rid) { bookRids = bookRids.filter(r => r !== rid); idbDo("readwrite", st => st.delete(rid)); renderBookPend(); },
     addBook(city) {
@@ -769,7 +835,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       s.books[tid].push({ id: "b" + Date.now().toString(36), title: title || "(see photo)", author: v("b_author"), where: v("b_where"),
         amt: parseFloat(v("b_amt")) || 0, cur: v("b_cur"), note: v("b_note"), city, date: today,
         at: new Date().toISOString().slice(11, 16), status: "Want", rids: [...bookRids], edited: new Date().toISOString() });
-      bookRids = []; save(s);
+      bookRids = []; bMsg(""); save(s);
     },
     bookStatus(id, st) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
       if (b) { b.status = st; b.edited = new Date().toISOString(); save(s); } },

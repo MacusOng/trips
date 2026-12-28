@@ -1384,7 +1384,8 @@ def server(input, output, session):
              f'<div class="col-6"><label class="small muted">Cur</label><select id="b_cur" class="form-select">{copt}</select></div></div>'
              f'<textarea id="b_note" class="form-control mt-2" rows="2" placeholder="Why you want it, edition, ISBN…"></textarea>'
              f'<label class="btn btn-sm btn-outline-secondary mt-2">📷 Add photo<input type="file" accept="image/*" capture="environment" hidden onchange="TripApp.bookPhoto(this)"></label>'
-             f'<span class="small muted ms-2">cover, back or price tag — add as many as you like</span>'
+             f'<span class="small muted ms-2">tip: the barcode on the back fills in title + author</span>'
+             f'<div id="b_scan" class="small mt-1" style="color:#B8860B"></div>'
              f'<div id="b_pend" class="jpend mt-2"></div>'
              f'<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.addBook(\'{esc(city)}\')">Save book</button></div>')
         if not books:
