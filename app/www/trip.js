@@ -1127,6 +1127,51 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       if (e.rid) { pendingRid = ""; Shiny.setInputValue("rid", ""); const b = sBox(); if (b) b.classList.remove("on"); sMsg(""); }
     });
   });
+
+  // 🍩 day donut: every stop on Today — done / skipped / behind the clock / still to come
+  let ddLast = "";
+  function dayDonut() {
+    const box = document.getElementById("daydonut"); if (!box) return;
+    const lis = [...document.querySelectorAll("#today .stops li[data-k]")];
+    if (!lis.length) { box.innerHTML = ""; ddLast = ""; return; }
+    const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+    let done = 0, skip = 0, behind = 0, ahead = 0;
+    lis.forEach(li => {
+      if (li.classList.contains("done")) done++;
+      else if (li.classList.contains("skipped")) skip++;
+      else { const m = (li.dataset.t || li.dataset.txt || li.textContent || "").match(/(\d{1,2}):(\d{2})/);
+        if (m && (+m[1] * 60 + +m[2] + 30) < mins) behind++; else ahead++; }
+    });
+    const n = lis.length, key = [done, skip, behind, ahead].join(",");
+    if (key === ddLast) return;
+    const prevDone = +(ddLast.split(",")[0] || 0); ddLast = key;
+    const R = 46, C = 2 * Math.PI * R, segs = [["dd-done", done], ["dd-skip", skip], ["dd-behind", behind], ["dd-ahead", ahead]];
+    let off = 0;
+    const arcs = segs.filter(x => x[1]).map(([c, v]) => { const len = v / n * C;
+      const a = `<circle class="dd-seg ${c}" r="${R}" cx="60" cy="60" stroke-dasharray="0 ${C}" data-len="${len}" style="stroke-dashoffset:${-off}"/>`;
+      off += len; return a; }).join("");
+    const sp = ["#ff6b6b","#ffd93d","#6bcBff","#7ee787","#c39bff","#fff"];
+    const sprinkles = Array.from({ length: Math.round(done / n * 14) }, (_, i) => {
+      const ang = (i / 14) * 2 * Math.PI + 0.3, x = 60 + Math.cos(ang) * R, y = 60 + Math.sin(ang) * R;
+      return `<rect class="dd-spr" x="${x - 3}" y="${y - 1}" width="6" height="2.4" rx="1.2" fill="${sp[i % sp.length]}" transform="rotate(${(i * 47) % 180} ${x} ${y})" style="animation-delay:${0.6 + i * 0.05}s"/>`; }).join("");
+    const pct = Math.round(done / n * 100), all = done + skip === n;
+    const face = all ? "😋" : pct >= 50 ? "😊" : pct > 0 ? "🙂" : "😴";
+    box.innerHTML = `<div class="dd-wrap${all ? " dd-party" : ""}${done > prevDone ? " dd-bump" : ""}">
+      <svg viewBox="0 0 120 120" class="dd-svg" aria-label="${done} of ${n} stops done">
+        <circle class="dd-dough" r="${R}" cx="60" cy="60"/>${arcs}${sprinkles}
+        <text x="60" y="56" class="dd-pct">${pct}%</text><text x="60" y="74" class="dd-face">${face}</text></svg>
+      <div class="dd-legend"><b>🍩 Today's stops</b>
+        <span><i class="dd-done"></i>Done ${done}</span>
+        <span><i class="dd-skip"></i>Skipped ${skip}</span>
+        <span><i class="dd-behind"></i>Behind the clock ${behind}</span>
+        <span><i class="dd-ahead"></i>Still to come ${ahead}</span>
+        <small>${all ? "Day complete — every stop done or skipped 🎉" : `${n - done - skip} of ${n} left`}</small></div></div>`;
+    requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll(".dd-seg").forEach(c =>
+      c.setAttribute("stroke-dasharray", `${c.dataset.len} ${C}`))));
+  }
+  setInterval(dayDonut, 60000);
+  $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(dayDonut, 60); });
+  new MutationObserver(() => dayDonut()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
   // next-up nudge on Today (a reminder, not a strict schedule)
   // sights bar: ticked vs what the clock says should be done by now (30 min grace)
   function sightBar() {

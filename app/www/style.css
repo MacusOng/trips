@@ -517,3 +517,23 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .stntag { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 700; color: #b89a00; margin-right: 6px; }
 [data-bs-theme="dark"] .stntag, .dark .stntag { color: #F0D722; }
 .ubadge { display: inline-block; background: #115D91; color: #fff; font-weight: 800; font-size: .7rem; line-height: 1; padding: 2px 4px; border-radius: 3px; }
+
+/* 🍩 day donut */
+.daydonut .dd-wrap { display: flex; align-items: center; gap: 14px; padding: 10px 12px; margin: 6px 0 10px; border-radius: 16px; background: rgba(255,182,193,.12); }
+.dd-svg { width: 112px; height: 112px; flex: none; transform: rotate(-90deg); overflow: visible; }
+.dd-svg text { transform: rotate(90deg); transform-origin: 60px 60px; text-anchor: middle; }
+.dd-dough { fill: none; stroke: #e8b377; stroke-width: 22; }
+.dd-seg { fill: none; stroke-width: 16; stroke-linecap: butt; transition: stroke-dasharray .9s cubic-bezier(.3,1.4,.5,1); }
+.dd-done { stroke: #ff8fb8; background: #ff8fb8; } .dd-skip { stroke: #b9a7d9; background: #b9a7d9; }
+.dd-behind { stroke: #f0a35e; background: #f0a35e; } .dd-ahead { stroke: rgba(127,127,127,.22); background: rgba(127,127,127,.3); }
+.dd-pct { font-size: 20px; font-weight: 800; fill: currentColor; } .dd-face { font-size: 15px; }
+.dd-spr { opacity: 0; animation: ddpop .35s ease-out forwards; }
+@keyframes ddpop { from { opacity: 0; transform-box: fill-box; transform-origin: center; scale: 0; } to { opacity: 1; scale: 1; } }
+.dd-bump .dd-svg { animation: ddbump .5s ease; }
+@keyframes ddbump { 40% { scale: 1.12; } 100% { scale: 1; } }
+.dd-party .dd-svg { animation: ddspin 1.2s ease-in-out; }
+@keyframes ddspin { to { transform: rotate(270deg); } }
+.dd-legend { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; }
+.dd-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.dd-legend small { color: var(--muted); margin-top: 2px; }
+@media (prefers-reduced-motion: reduce) { .dd-seg, .dd-spr, .dd-svg { transition: none !important; animation: none !important; opacity: 1; } }

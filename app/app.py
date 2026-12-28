@@ -478,7 +478,7 @@ def server(input, output, session):
             plink += (' <a class="passlink" href="#" onclick="TripApp.goBooks();return false">📚 Book shortlist</a>')
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{pass_banner(day["date"])}{warns}{note}'
-                + ('<div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
+                + ('<div id="daydonut" class="daydonut"></div><div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
                 + f'{plink}<ol class="stops" data-date="{day["date"]}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
                 + orig_html(day)
                 + (f'<div class="adhocf"><input id="adhoc_txt" class="form-control form-control-sm" placeholder="+ A sight I did on the fly (e.g. Hallgrímskirkja tower)">'
