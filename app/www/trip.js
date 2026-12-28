@@ -837,6 +837,18 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
         at: new Date().toISOString().slice(11, 16), status: "Want", rids: [...bookRids], edited: new Date().toISOString() });
       bookRids = []; bMsg(""); save(s);
     },
+    bookCalc(el, commit) {
+      const row = el.closest(".bcrow"), g = c => row.querySelector(c).value;
+      const eur = parseFloat(g(".bc-eur")) || 0, ca = parseFloat(g(".bc-ca")) || 0, ship = parseFloat(g(".bc-ship")) || 0, tax = parseFloat(g(".bc-tax")) || 0;
+      const here = eur * (+row.dataset.fx), home = (ca + ship) * (1 + tax / 100), out = row.querySelector(".bcv");
+      if (!ca || !eur) out.innerHTML = `<span class="muted">${eur ? "Fill in the Amazon.ca price" : "Fill in the Berlin € price"}</span>`;
+      else { const d = home - here;
+        out.innerHTML = (d >= 0 ? `✅ Buy in Berlin · save CA$${d.toFixed(2)}` : `🍁 Wait for Canada · save CA$${(-d).toFixed(2)}`)
+          + ` <span class="muted">(Berlin CA$${here.toFixed(2)} vs Canada CA$${home.toFixed(2)})</span>`; }
+      if (!commit) return;
+      const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === row.dataset.bid); if (!b) return;
+      b.amt = eur; b.cur = "EUR"; b.ca = ca; b.ship = ship; b.tax = tax; b.edited = new Date().toISOString(); save(s);
+    },
     bookStatus(id, st) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
       if (b) { b.status = st; b.edited = new Date().toISOString(); save(s); } },
     delBook(id) {

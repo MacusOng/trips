@@ -544,3 +544,8 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .book .bph { display: flex; gap: 4px; flex: none; } .book .bph .jth img { width: 52px; height: 72px; object-fit: cover; border-radius: 4px; }
 .book .bnone { display: grid; place-items: center; width: 52px; height: 72px; border-radius: 4px; background: rgba(127,127,127,.15); font-size: 1.5rem; }
 .book .bact { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+
+.bcalc { margin-top: 6px; } .bcalc summary { font-size: .85rem; color: #B8860B; cursor: pointer; }
+.bcrow { margin-top: 6px; } .bcin { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } .bcin label { min-width: 0; font-size: .72rem; color: var(--muted, #8a8f98); }
+.bcv { margin-top: 6px; font-size: .9rem; font-weight: 600; } .bcv .muted { font-weight: 400; font-size: .78rem; }
+.bcsum { background: rgba(184,134,11,.12); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: .9rem; }

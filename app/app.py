@@ -1393,6 +1393,57 @@ def server(input, output, session):
         n = {k: sum(1 for b in books if b.get("status", "Want") == k) for k in ("Want", "Bought", "Pass")}
         h += (f'<div class="kpis"><div><b>{n["Want"]}</b><span>to buy</span></div><div><b>{n["Bought"]}</b><span>bought</span></div>'
               f'<div><b>{n["Pass"]}</b><span>passed</span></div></div>')
+        # EUR→CAD: what your Scotiabank card actually charged on recent euro spends (median), else the trip's rough rate
+        rs = sorted(e["cad"] / e["amt"] for e in (tstate("expenses") or [])
+                    if e.get("cur") == "EUR" and e.get("cad") and e.get("amt", 0) > 0)
+        fx = rs[len(rs) // 2] if rs else 1 / t["rates_to_eur"].get("CAD", 0.67)
+        fxsrc = f"your card's rate on {len(rs)} euro charges" if rs else "rough rate"
+
+        def verdict(b):
+            if not (b.get("amt") and b.get("ca")):
+                return None
+            here = b["amt"] * fx if b.get("cur", "EUR") == "EUR" else None
+            if here is None:
+                return None
+            home = (b["ca"] + b.get("ship", 0)) * (1 + b.get("tax", 5) / 100)
+            return here, home
+        vs = [v for v in (verdict(b) for b in books if b.get("status", "Want") == "Want") if v]
+        if vs:
+            buy = [v for v in vs if v[0] <= v[1]]; wait = [v for v in vs if v[0] > v[1]]
+            h += (f'<div class="bcsum">🧮 <b>{len(buy)}</b> cheaper in Berlin (save CA${sum(v[1]-v[0] for v in buy):.2f}) · '
+                  f'<b>{len(wait)}</b> cheaper in Canada (save CA${sum(v[0]-v[1] for v in wait):.2f})</div>')
+        def calc(b, st):
+            if st == "Pass" or b.get("cur", "EUR") != "EUR":
+                return ""
+            isbn = (re.search(r"97[89]\d{10}|\b\d{9}[\dX]\b", b.get("note", "")) or [None])[0]
+            q = urllib.parse.quote_plus(isbn or " ".join(x for x in (b.get("title", ""), b.get("author", "")) if x))
+            v = verdict(b)
+            if v:
+                d = v[1] - v[0]
+                vt = (f'✅ Buy in Berlin · save CA${d:.2f}' if d >= 0 else f'🍁 Wait for Canada · save CA${-d:.2f}')
+                vt += f' <span class="muted">(Berlin CA${v[0]:.2f} vs Canada CA${v[1]:.2f})</span>'
+            else:
+                vt = '<span class="muted">' + ("Fill in the Berlin € price" if not b.get("amt") else "Fill in the Amazon.ca price") + '</span>'
+            tax = b.get("tax", 5)
+            bid = esc(b["id"])
+            return (f'<details class="bcalc"{" open" if b.get("ca") else ""}><summary>🧮 Berlin vs Canada</summary>'
+                    f'<div class="bcrow" data-bid="{bid}" data-eur="{b.get("amt", 0)}" data-fx="{fx:.4f}">'
+                    f'<a class="btn btn-sm btn-outline-secondary" href="https://www.amazon.ca/s?k={q}" target="_blank">🛒 Amazon.ca</a> '
+                    f'<a class="btn btn-sm btn-outline-secondary" href="https://www.indigo.ca/en-ca/search?q={q}" target="_blank">Indigo</a>'
+                    f'<div class="bcin"><label>Berlin €<input type="number" step="0.01" min="0" class="form-control form-control-sm bc-eur" value="{b.get("amt", "") or ""}" '
+                    f'oninput="TripApp.bookCalc(this)" onchange="TripApp.bookCalc(this,1)"></label>'
+                    f'<label>Amazon CA$<input type="number" step="0.01" min="0" class="form-control form-control-sm bc-ca" value="{b.get("ca", "") or ""}" '
+                    f'oninput="TripApp.bookCalc(this)" onchange="TripApp.bookCalc(this,1)"></label>'
+                    f'<label>Ship CA$<input type="number" step="0.01" min="0" class="form-control form-control-sm bc-ship" value="{b.get("ship", "") or ""}" placeholder="0" '
+                    f'oninput="TripApp.bookCalc(this)" onchange="TripApp.bookCalc(this,1)"></label>'
+                    f'<label>CA tax<select class="form-select form-select-sm bc-tax" onchange="TripApp.bookCalc(this,1)">'
+                    f'<option value="5"{" selected" if tax == 5 else ""}>5% (books)</option>'
+                    f'<option value="12"{" selected" if tax == 12 else ""}>12% (non-book)</option>'
+                    f'<option value="0"{" selected" if tax == 0 else ""}>0%</option></select></label></div>'
+                    f'<div class="bcv">{vt}</div>'
+                    f'<div class="ms">€1 = CA${fx:.3f} ({esc(fxsrc)}) · Visa ending 3604, no FX fee · Berlin price already includes 7% MwSt</div>'
+                    f'</div></details>')
+
         nxt = {"Want": "Bought", "Bought": "Pass", "Pass": "Want"}
         label = {"Want": "📌 Want", "Bought": "✅ Bought", "Pass": "🙅 Pass"}
         for st, head in (("Want", "To buy"), ("Bought", "Bought"), ("Pass", "Passed on")):
@@ -1412,7 +1463,8 @@ def server(input, output, session):
                       f'<b>{esc(b.get("title", ""))}</b>{auth}'
                       f'<div class="ms">{esc(meta)}{esc(price)}</div>'
                       f'{note}'
-                      f'<div class="ms"><a href="https://www.google.com/search?tbm=bks&q={q}" target="_blank">🔎 Find it</a></div></div>'
+                      f'<div class="ms"><a href="https://www.google.com/search?tbm=bks&q={q}" target="_blank">🔎 Find it</a></div>'
+                      f'{calc(b, st)}</div>'
                       f'<div class="bact"><button type="button" class="gst" onclick="TripApp.bookStatus(\'{esc(b["id"])}\',\'{nxt[st]}\')">{label[st]}</button>'
                       f'<a href="#" class="gdel" onclick="TripApp.delBook(\'{esc(b["id"])}\');return false">✕</a></div></div>')
         return ui.HTML(h)
