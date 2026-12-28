@@ -446,7 +446,7 @@ def server(input, output, session):
             mvd = s.get("moved") if not done else None
             if mvd:   # not done that day: keep the original plan, say where it went
                 cls += " movedaway" + (" missed" if s.get("moved_kind") == "missed" else "")
-                sk = (f' <span class="movedtag">{"✖️ not done ·" if s.get("moved_kind") == "missed" else "➡️ not done ·"} {esc(mvd)}</span>') + sk
+                sk = (f' <span class="movedtag">{"✖️ not done ·" if s.get("moved_kind") == "missed" else ("🚫 dropped ·" if s.get("moved_kind") == "dropped" else "➡️ not done ·")} {esc(mvd)}</span>') + sk
             mv = (f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
                   + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
             sn = (snotes.get(key) or {}) if isinstance(snotes.get(key), dict) else {}
