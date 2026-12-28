@@ -133,6 +133,7 @@ app_ui = ui.page_fluid(
     ui.nav_panel("📓 Journal",
                  ui.input_radio_buttons("jmode", None, {"journal": "📓 Journal", "gifts": "🎁 Souvenirs"}, selected="journal", inline=True),
                  ui.output_ui("journal"), value="journal"),
+    ui.nav_panel("📚 Books", ui.output_ui("books_ui"), value="books"),
     ui.nav_panel("🗣 Say",
                  ui.input_radio_buttons("lang", None, {k: v["label"] for k, v in PHRASES.items()}, selected="de", inline=True),
                  ui.output_ui("phrases"), value="say"),
@@ -1361,6 +1362,58 @@ def server(input, output, session):
                           f'<a href="#" class="gdel" onclick="TripApp.delGift({i});return false">✕</a></div>')
         else:
             h += '<p class="muted">No souvenirs yet. Add the first one above.</p>'
+        return ui.HTML(h)
+
+    # ---------- Books to buy later (photo of the cover, where you saw it, price)
+    @render.ui
+    def books_ui():
+        t = trip()
+        if not t:
+            return ui.HTML("")
+        books = tstate("books") or []
+        cbd = city_by_date()
+        d = date.today().isoformat()
+        city = cbd.get(d, "")
+        copt = "".join(f'<option{" selected" if c == {"Reykjavík": "ISK", "Penang": "MYR", "Vancouver": "CAD"}.get(city, "EUR") else ""}>{c}</option>'
+                       for c in ["EUR", "ISK", "CAD", "USD", "MYR"])
+        h = (f'<div class="card p-3 mb-3 bform">'
+             f'<input id="b_title" class="form-control" placeholder="Title">'
+             f'<input id="b_author" class="form-control mt-2" placeholder="Author (optional)">'
+             f'<input id="b_where" class="form-control mt-2" placeholder="Where you saw it (e.g. Dussmann, 2nd floor)">'
+             f'<div class="row g-2 mt-1"><div class="col-6"><label class="small muted">Price</label><input id="b_amt" type="number" step="0.01" min="0" class="form-control"></div>'
+             f'<div class="col-6"><label class="small muted">Cur</label><select id="b_cur" class="form-select">{copt}</select></div></div>'
+             f'<textarea id="b_note" class="form-control mt-2" rows="2" placeholder="Why you want it, edition, ISBN…"></textarea>'
+             f'<label class="btn btn-sm btn-outline-secondary mt-2">📷 Add photo<input type="file" accept="image/*" capture="environment" hidden onchange="TripApp.bookPhoto(this)"></label>'
+             f'<span class="small muted ms-2">cover, back or price tag — add as many as you like</span>'
+             f'<div id="b_pend" class="jpend mt-2"></div>'
+             f'<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.addBook(\'{esc(city)}\')">Save book</button></div>')
+        if not books:
+            return ui.HTML(h + '<p class="muted">No books yet. Snap a cover and save it above.</p>')
+        n = {k: sum(1 for b in books if b.get("status", "Want") == k) for k in ("Want", "Bought", "Pass")}
+        h += (f'<div class="kpis"><div><b>{n["Want"]}</b><span>to buy</span></div><div><b>{n["Bought"]}</b><span>bought</span></div>'
+              f'<div><b>{n["Pass"]}</b><span>passed</span></div></div>')
+        nxt = {"Want": "Bought", "Bought": "Pass", "Pass": "Want"}
+        label = {"Want": "📌 Want", "Bought": "✅ Bought", "Pass": "🙅 Pass"}
+        for st, head in (("Want", "To buy"), ("Bought", "Bought"), ("Pass", "Passed on")):
+            items = [b for b in books if b.get("status", "Want") == st]
+            if not items:
+                continue
+            h += f'<h5 class="mt-3">{head} <span class="muted small">· {len(items)}</span></h5>'
+            for b in sorted(items, key=lambda x: x.get("date", ""), reverse=True):
+                rids = b.get("rids") or []
+                ph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""></span>' for r in rids[:3])
+                q = urllib.parse.quote_plus(" ".join(x for x in (b.get("title", ""), b.get("author", "")) if x))
+                price = f' · {b["amt"]:g} {b.get("cur", "")}' if b.get("amt") else ""
+                auth = f'<div class="ms">{esc(b["author"])}</div>' if b.get("author") else ""
+                note = f'<div class="ms">{esc(b["note"])}</div>' if b.get("note") else ""
+                meta = " · ".join(x for x in (b.get("where", ""), b.get("city", ""), b.get("date", "")) if x)
+                h += (f'<div class="book st-{st.lower()}"><div class="bph">{ph or "<span class=bnone>📖</span>"}</div><div class="gtx">'
+                      f'<b>{esc(b.get("title", ""))}</b>{auth}'
+                      f'<div class="ms">{esc(meta)}{esc(price)}</div>'
+                      f'{note}'
+                      f'<div class="ms"><a href="https://www.google.com/search?tbm=bks&q={q}" target="_blank">🔎 Find it</a></div></div>'
+                      f'<div class="bact"><button type="button" class="gst" onclick="TripApp.bookStatus(\'{esc(b["id"])}\',\'{nxt[st]}\')">{label[st]}</button>'
+                      f'<a href="#" class="gdel" onclick="TripApp.delBook(\'{esc(b["id"])}\');return false">✕</a></div></div>')
         return ui.HTML(h)
 
     # ---------- Say (phrase cards — kept separate from the trip data)

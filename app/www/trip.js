@@ -182,7 +182,13 @@
   }
 
   // ---------- journal + souvenirs helpers
-  let giftRid = "";
+  let giftRid = "", bookRids = [];
+  function renderBookPend() {
+    const box = document.getElementById("b_pend"); if (!box) return;
+    box.innerHTML = bookRids.map(r => `<span class="jth" data-rid="${r}"><img alt=""><a href="#" onclick="TripApp.dropBookPhoto('${r}');return false">✕</a></span>`).join("")
+      + (bookRids.length ? `<div class="ms w-100">${bookRids.length} photo${bookRids.length > 1 ? "s" : ""} will be saved with this book.</div>` : "");
+    fillThumbs();
+  }
   async function savePhoto(file, max) {
     const img = await createImageBitmap(file, { imageOrientation: "from-image" });
     const c = shrink(img, max || 1280, false), blob = await new Promise(r => c.toBlob(r, "image/jpeg", .7));
@@ -226,6 +232,7 @@
   }
   $(document).on("shiny:value", e => {
     if (e.name === "journal" || e.name === "spend") setTimeout(fillThumbs, 30);
+    if (e.name === "books_ui") setTimeout(renderBookPend, 30);
     if (e.name === "journal") setTimeout(() => {
       const tx = document.getElementById("jtext"); if (tx && !tx.value) tx.value = ls.get(JDRAFT) || "";
       const m = document.getElementById("jmsg"); if (m && jFlash) { m.textContent = jFlash; jFlash = ""; }
@@ -333,6 +340,8 @@
     };
     s.expenses = s.expenses || {}; s.expenses[tid] = byId(s.expenses[tid], p.expenses, del.expenses);
     s.gifts = s.gifts || {}; s.gifts[tid] = byId(s.gifts[tid], p.gifts, del.gifts);
+    del.books = [...new Set([...(del.books || []), ...(pd.books || [])])];
+    s.books = s.books || {}; s.books[tid] = byId(s.books[tid], p.books, del.books);
     const deadN = del.notes = [...new Set([...(del.notes || []), ...(pd.notes || [])])];
     s.journal = s.journal || {}; const lj = s.journal[tid] = s.journal[tid] || {};
     for (const d of new Set([...Object.keys(lj), ...Object.keys(p.journal || {})])) {
@@ -375,6 +384,7 @@
     const ids = new Set();
     for (const t of Object.values(s.expenses || {})) for (const e of t) for (const r of exRids(e)) ids.add(r);
     for (const t of Object.values(s.gifts || {})) for (const g of t) if (g.rid) ids.add(g.rid);
+    for (const t of Object.values(s.books || {})) for (const b of t) for (const r of b.rids || []) ids.add(r);
     for (const t of Object.values(s.journal || {})) for (const e of Object.values(t)) {
       for (const r of e.photos || []) ids.add(r);
       for (const n of e.notes || []) for (const r of n.photos || []) ids.add(r);
@@ -618,7 +628,7 @@
         try { await ghSyncPasses(base); } catch (e) { console.warn("passes sync", e); }
         // 3) push the merged state
         const payload = { saved_at: new Date().toISOString(), trip: tid, dayctx: dayCtx(s, tid),
-          expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [],
+          expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [], books: (s.books || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
           habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
@@ -637,7 +647,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -745,6 +755,29 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
 <body><h1>Winter 2026–27 journal</h1><p>Reykjavík · Amsterdam · Berlin · Penang</p>${body}</body></html>`;
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       a.download = "Trip_Journal_Winter_2026-27.html"; document.body.appendChild(a); a.click(); a.remove();
+    },
+    async bookPhoto(input) {
+      const f = input.files && input.files[0]; input.value = ""; if (!f) return;
+      bookRids.push(await savePhoto(f, 1100)); renderBookPend();
+    },
+    dropBookPhoto(rid) { bookRids = bookRids.filter(r => r !== rid); idbDo("readwrite", st => st.delete(rid)); renderBookPend(); },
+    addBook(city) {
+      const v = id => ((document.getElementById(id) || {}).value || "").trim();
+      const title = v("b_title"); if (!title && !bookRids.length) { alert("Add a title or a photo."); return; }
+      const d = new Date(), today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const s = state(), tid = window.__tid; s.books = s.books || {}; s.books[tid] = s.books[tid] || [];
+      s.books[tid].push({ id: "b" + Date.now().toString(36), title: title || "(see photo)", author: v("b_author"), where: v("b_where"),
+        amt: parseFloat(v("b_amt")) || 0, cur: v("b_cur"), note: v("b_note"), city, date: today,
+        at: new Date().toISOString().slice(11, 16), status: "Want", rids: [...bookRids], edited: new Date().toISOString() });
+      bookRids = []; save(s);
+    },
+    bookStatus(id, st) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
+      if (b) { b.status = st; b.edited = new Date().toISOString(); save(s); } },
+    delBook(id) {
+      if (!confirm("Delete this book from your list?")) return;
+      const s = state(), tid = window.__tid; s.books[tid] = (s.books[tid] || []).filter(x => x.id !== id);
+      s.deleted = s.deleted || {}; s.deleted[tid] = s.deleted[tid] || { expenses: [], gifts: [] };
+      (s.deleted[tid].books = s.deleted[tid].books || []).push(id); save(s);
     },
     async giftPhoto(input) {
       const f = input.files && input.files[0]; input.value = ""; if (!f) return;
