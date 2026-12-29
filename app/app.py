@@ -376,10 +376,14 @@ def server(input, output, session):
                 k = f'{d["date"]}_{i}'
                 lt = later.get(k) or {}
                 if lt.get("date") == day["date"]:
-                    st2 = dict(st, time=lt.get("time") or st.get("time", ""), _resv_from=d["date"])
+                    st2 = dict(st, time=lt.get("time") or st.get("time", ""), _resv_from=d["date"], _after=lt.get("after", ""))
                     incoming.append((k + "~L", st2, None))
         seq = list(mine)
         for item in incoming:   # moved in from another day: slot in by time, else at the end
+            aft = item[1].get("_after")
+            if aft and any(x[0] == aft for x in seq):   # 📌 placed right after a chosen stop in the loop
+                seq.insert(next(n for n, x in enumerate(seq) if x[0] == aft) + 1, item)
+                continue
             t = _mins(item[1]["time"]); pos = len(seq)
             if t is not None:
                 for j, (_, st, _) in enumerate(seq):
@@ -441,6 +445,95 @@ def server(input, output, session):
             lines.insert(0, f'<div class="pb tk">🎟️ <b>TICKET TODAY:</b> {esc(tk)}</div>')
         return f'<div class="passban">{"".join(lines)}</div>' if lines else ""
 
+    def _km(a, b):
+        import math
+        R = 6371.0
+        la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+        h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+        return 2 * R * math.asin(math.sqrt(h)) * 1.3   # ×1.3 ≈ real walking/transit path
+
+    def later_suggest(key, st, src):
+        """Best days + slots for a stop you push to later: open that day? pass valid? cheapest detour in that day's loop."""
+        t = trip()
+        if "lat" not in st:
+            return []
+        me = (st["lat"], st["lon"])
+        cl = (t.get("closures") or {}).get(st.get("place"), {})
+        later = tstate("later") or {}
+        ticks = tstate("stops") or {}
+        td = today_str()
+        mp = next((ps for ps in t.get("passes", []) if "Museum Pass" in ps["name"]), None)
+        out = []
+        days = t["days"]
+        for n, d in enumerate(days):
+            D = d["date"]
+            if D < td or D == src:
+                continue
+            if re.search(r"\b(depart|fly|flight)", d.get("title", ""), re.I):
+                continue   # departure day — no room for sights
+            dd = date.fromisoformat(D)
+            if D in cl.get("dates", []) or dd.weekday() in cl.get("dow", []) or (cl.get("only_dow") and dd.weekday() not in cl["only_dow"]):
+                continue
+            seq = []
+            ds = day_stops(d)
+            dup = next((s2 for k, s2, _ in ds if k[:-2 if k.endswith("~L") else None] != key and s2.get("place") == st.get("place")
+                        and not s2.get("moved")), None)
+            if dup:   # this place is already on that day (e.g. a catch-up I added) — say so instead of doubling it
+                out.append(dict(date=D, time="", after="", score=-1, dup=True,
+                                label=f'ℹ️ Already on {fmt_day(D)}{" " + dup.get("time", "") if dup.get("time") else ""} — nothing to do'))
+                continue
+            for k, s2, _ in ds:
+                bk = k[:-2] if k.endswith("~L") else k
+                lt = later.get(k) or {}
+                if bk == key or "lat" not in s2 or s2.get("moved") or (not k.endswith("~L") and (lt.get("date") or lt.get("park"))) or ticks.get(bk) == "skip":
+                    continue
+                seq.append((k, s2))
+            if not seq:
+                continue
+            best = None
+            for pos in range(len(seq) + 1):
+                prv = seq[pos - 1] if pos > 0 else None
+                nxt = seq[pos] if pos < len(seq) else None
+                pc = (prv[1]["lat"], prv[1]["lon"]) if prv else None
+                nc = (nxt[1]["lat"], nxt[1]["lon"]) if nxt else None
+                cost = ((_km(pc, me) if pc else 0) + (_km(me, nc) if nc else 0) - (_km(pc, nc) if pc and nc else 0))
+                if best is None or cost < best[0]:
+                    best = (cost, prv, nxt)
+            cost, prv, nxt = best
+            tm = ""
+            pm = _mins(prv[1].get("time")) if prv else None
+            nm = _mins(nxt[1].get("time")) if nxt else None
+            if pm is not None:
+                m = pm + 60
+                if nm is not None and m > nm - 15:
+                    m = (pm + nm) // 2
+                m = (m + 7) // 15 * 15
+                tm = f"{m // 60:02d}:{m % 60:02d}"
+            elif nm is not None:
+                m = max(nm - 45, 8 * 60); m = m // 15 * 15
+                tm = f"{m // 60:02d}:{m % 60:02d}"
+            near = prv or nxt
+            nname = (near[1].get("place") or near[1]["text"])[:28]
+            dist = _km((near[1]["lat"], near[1]["lon"]), me)
+            flags = []
+            pen = 0.0
+            if st.get("entry") == "pass" and mp:
+                if mp["start"] <= D <= mp["end"]:
+                    flags.append("🟣 pass")
+                else:
+                    flags.append("💶 no pass"); pen += 3
+            if len(seq) >= 10:
+                flags.append("busy day"); pen += 1
+            if d.get("city") and t["days"] and any(x["date"] == src for x in t["days"]):
+                srcc = next(x["city"] for x in t["days"] if x["date"] == src)
+                if d["city"] != srcc:
+                    continue
+            out.append(dict(date=D, time=tm, after=(prv[0] if prv else ""), score=cost + pen,
+                            label=f'{fmt_day(D)}{" ~" + tm if tm else ""} · {"after" if prv else "before"} {nname} ({dist * 1000:.0f} m) · +{cost:.1f} km'
+                                  + (" · " + " · ".join(flags) if flags else "") + (f' · {len(seq)} stops' if len(seq) < 10 else "")))
+        out.sort(key=lambda x: x["score"])
+        return [{k: v for k, v in o.items() if k != "score"} for o in out[:3]]
+
     def stop_list(day, today_view=False):
         ticks = tstate("stops")
         snotes = tstate("snotes") or {}
@@ -448,6 +541,15 @@ def server(input, output, session):
         seq = day_stops(day)
         later = tstate("later") or {}
         today_iso = date.today().isoformat()
+
+        def sug_attr(k, st, src):
+            if src < today_str():
+                return ""
+            try:
+                sg = later_suggest(k, st, src)
+            except Exception:
+                sg = []
+            return f' data-sug="{esc(json.dumps(sg, ensure_ascii=False))}"' if sg else ""
         dc = ",".join(f'{d["date"]}|{fmt_day(d["date"])}|{len(d["stops"])}' for d in trip()["days"] if d["date"] >= today_iso)
         for key, s, moved_from in seq:
             copy = key.endswith("~L")
@@ -509,7 +611,7 @@ def server(input, output, session):
             if sn.get("text"):
                 sk += (f'<div class="snote">💬 {esc(sn["text"]).replace(chr(10), "<br>")}'
                        f'<span class="ms"> · {esc(sn.get("lt", ""))}</span></div>')
-            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd and not resv else ""}>'
+            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd and not resv else ""}{sug_attr(key, s, day["date"]) if not done else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
                         f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{sk}</div></li>')
@@ -530,7 +632,7 @@ def server(input, output, session):
                 for i, st in enumerate(d["stops"]):
                     k = f'{d["date"]}_{i}'
                     if (later.get(k) or {}).get("park") and not ticks.get(k):
-                        pk.append(f'<li data-pk="{k}" data-t="{esc(st.get("time", ""))}"><b>{esc(st["text"][:90])}</b>'
+                        pk.append(f'<li data-pk="{k}" data-t="{esc(st.get("time", ""))}"{sug_attr(k, st, d["date"])}><b>{esc(st["text"][:90])}</b>'
                                   f' <span class="ms">· from {fmt_day(d["date"])}</span>'
                                   f' <a class="skp" href="#" onclick="TripApp.laterUI(\'{k}\',\'{d["date"]}\');return false">place it</a>'
                                   f' <a class="skp" href="#" onclick="TripApp.laterReset(\'{k}\');return false">back to original</a></li>')

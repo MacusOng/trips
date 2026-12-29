@@ -1013,7 +1013,13 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const cur = (((state().later || {})[window.__tid]) || {})[key] || {};
       const tm = (cur.time || li.dataset.t || "").match(/\d{1,2}:\d{2}/);
       const p = document.createElement("li"); p.className = "laterp"; p.dataset.for = key;
-      p.innerHTML = `<div class="lph">📌 Keep it, do it another day</div>
+      let sug = []; try { sug = JSON.parse(li.dataset.sug || "[]"); } catch (e) {}
+      const dups = sug.filter(g => g.dup), fits = sug.filter(g => !g.dup);
+      const sh = dups.map(g => `<div class="lpdup">${g.label}</div>`).join("")
+        + (fits.length ? `<div class="lps">✨ Best fits (open that day, smallest detour in that day's loop):</div>` + fits.map((g, n) =>
+            `<button type="button" class="btn btn-sm lpsug${n === 0 && !dups.length ? " top" : ""}" onclick="TripApp.laterPick('${key}','${g.date}','${g.time}','${g.after}')">${n === 0 && !dups.length ? "⭐ " : ""}${g.label}</button>`).join("") : "")
+        + (sug.length ? `<div class="lps">…or pick yourself:</div>` : `<div class="lps">No open day found for this one — pick yourself or park it.</div>`);
+      p.innerHTML = `<div class="lph">📌 Keep it, do it another day</div>${sh}
         <div class="mvrow"><select class="form-select form-select-sm lpday">${dc.map(x => `<option value="${x[0]}"${x[0] === cur.date ? " selected" : ""}>${x[1]} · ${x[2]} stops</option>`).join("")}</select>
         <input type="time" class="form-control form-control-sm lptime" value="${tm ? tm[0].padStart(5, "0") : ""}"></div>
         <div class="mvrow"><button type="button" class="btn btn-sm lpgo" onclick="TripApp.laterSave('${key}')">📌 Reserve for this day</button>
@@ -1029,6 +1035,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const d = p.querySelector(".lpday").value; if (!d) { alert("No later day to pick — park it instead."); return; }
       this._later(key, { date: d, time: p.querySelector(".lptime").value || "", at: new Date().toISOString() });
     },
+    laterPick(key, d, t, after) { this._later(key, { date: d, time: t || "", after: after || "", at: new Date().toISOString() }); },
     laterPark(key) { this._later(key, { park: true, at: new Date().toISOString() }); },
     laterReset(key) { this._later(key, null); },
     moveStep(key, dir) {
