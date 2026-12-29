@@ -417,7 +417,7 @@
     }
     del.eatsx = [...new Set([...(del.eatsx || []), ...(pd.eatsx || [])])];
     s.eatsx = s.eatsx || {}; s.eatsx[tid] = byId(s.eatsx[tid], p.eatsx, del.eatsx);
-    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order", "later"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order", "later", "retime"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     s.snotes = s.snotes || {}; const ln = s.snotes[tid] = s.snotes[tid] || {};   // stop comments: newest wins
@@ -695,7 +695,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid, dayctx: dayCtx(s, tid),
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [], books: (s.books || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, later: (s.later || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, later: (s.later || {})[tid] || {}, retime: (s.retime || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -712,7 +712,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "later", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "later", "retime", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -1034,6 +1034,86 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const p = document.querySelector(`.laterp[data-for="${key}"]`); if (!p) return;
       const d = p.querySelector(".lpday").value; if (!d) { alert("No later day to pick — park it instead."); return; }
       this._later(key, { date: d, time: p.querySelector(".lptime").value || "", at: new Date().toISOString() });
+    },
+    replan(d) {
+      const ol = document.querySelector(`#today .stops[data-date="${d}"]`), box = document.getElementById("replanbox"); if (!ol || !box) return;
+      if (box.dataset.on === "1") { box.dataset.on = ""; box.innerHTML = ""; ol.querySelectorAll(".proj").forEach(x => x.remove()); return; }
+      const all = [...ol.querySelectorAll("li[data-k]")];
+      const off = li => ["done", "skipped", "movedaway", "reserved"].some(c => li.classList.contains(c));
+      const left = all.filter(li => !off(li)); if (!left.length) { box.innerHTML = `<div class="rpbox">✅ Nothing left to re-plan today.</div>`; box.dataset.on = "1"; return; }
+      const now = new Date(), t0 = now.getHours() * 60 + now.getMinutes();
+      const hm = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      let start = null; for (const li of all) { if (li === left[0]) break; if (li.classList.contains("done") && li.dataset.lat) start = li; }
+      const wt = li => li.classList.contains("stn") ? 0.5 : li.classList.contains("opt") ? 1 : (li.dataset.sight ? 3 : 2);
+      const sim = seq => {   // walk the day in this order from now
+        let t = t0, prev = start, score = 0; const res = [];
+        for (const li of seq) {
+          const dur = +li.dataset.dur || 30, travel = (prev && li.dataset.lat) ? legMin(prev, li) : 0;
+          let arr = t + travel, st = "ok", note = ""; const oc = li.dataset.oc || "";
+          if (oc === "closed") { st = "bad"; note = "closed today"; }
+          else if (oc) {
+            const [o, c] = oc.split("-").map(Number);
+            if (arr < o) { note = `opens ${hm(o)} — wait ${o - arr} min`; arr = o; }
+            if (arr >= c) { st = "bad"; note = `closes ${hm(c)} — you'd only get there ~${hm(arr)}`; }
+            else if (c - arr < Math.min(dur, 45)) { st = "warn"; note = `only ${c - arr} min before it closes at ${hm(c)}`; }
+            else if (!note) note = `open till ${hm(c)}`;
+          }
+          res.push({ li, arr, st, note, travel, dur });
+          if (st !== "bad") { t = arr + dur; if (li.dataset.lat) prev = li; score += wt(li) * (st === "warn" ? 0.8 : 1); }
+        }
+        return { res, finish: t, score: score * 1000 - t };
+      };
+      const plan = sim(left);
+      // 🔀 smarter order: re-shuffle only the stops with opening hours (meals / rides / stations stay where they are)
+      let best = plan;
+      const slots = left.map((li, n) => li.dataset.oc ? n : -1).filter(n => n >= 0).slice(0, 7);
+      if (slots.length >= 2 && plan.res.some(r => r.st !== "ok")) {
+        const pick = slots.map(n => left[n]);
+        const perm = (arr, f, pre = []) => { if (!arr.length) return f(pre); arr.forEach((x, n) => perm(arr.filter((_, m) => m !== n), f, pre.concat([x]))); };
+        perm(pick, p => { const seq = left.slice(); slots.forEach((n, m) => { seq[n] = p[m]; }); const r = sim(seq); if (r.score > best.score + 50) best = r; });
+      }
+      // in a new order, the ones that won't fit go to the end
+      const show = best === plan ? plan : (() => { const ok = best.res.filter(r => r.st !== "bad"), no = best.res.filter(r => r.st === "bad"); return Object.assign({}, best, { res: ok.concat(no) }); })();
+      ol.querySelectorAll(".proj").forEach(x => x.remove());
+      const times = {}, bad = [], warn = [], opt = []; let optMin = 0;
+      const short = tx => tx.length > 46 ? tx.slice(0, 44) + "…" : tx;
+      let num = 0;
+      show.res.forEach(({ li, arr, st, note, travel, dur }) => {
+        if (st !== "bad") num++;
+        const n = num - 1;
+        const tx = short(li.dataset.txt);
+        if (st === "bad") bad.push(tx); else times[li.dataset.k] = "~" + hm(arr);
+        if (st === "warn") warn.push(tx);
+        if (li.classList.contains("opt") && st !== "bad") { opt.push(tx); optMin += dur + travel; }
+        const div = li.querySelector(":scope > div");
+        if (div) div.insertAdjacentHTML("beforeend", `<div class="proj ${st}">${st === "bad" ? "❌ won't make it" : (st === "warn" ? "⚠️" : "→") + " ~" + hm(arr)}${show !== plan && st !== "bad" ? ` · #${n + 1}` : ""}${note ? " · " + note : ""}${st === "bad" ? " → tap 📌 later" : ""}</div>`);
+      });
+      const reordered = show !== plan;
+      window.__rp = { d, times, order: reordered ? all.filter(off).map(li => li.dataset.k).concat(show.res.map(r => r.li.dataset.k)) : null };
+      const f = left.find(li => /\d{1,2}:\d{2}/.test(li.dataset.t || "")), fm = f && f.dataset.t.match(/(\d{1,2}):(\d{2})/);
+      const late = fm ? t0 - (+fm[1] * 60 + +fm[2]) : 0;
+      const nbad = r => r.res.filter(x => x.st === "bad").length;
+      box.dataset.on = "1";
+      box.innerHTML = `<div class="rpbox"><b>From now (${hm(t0)})${late > 5 ? ` · you're ~${late} min behind` : ""}</b><br>
+        ${reordered ? `<div class="rpbetter">🔀 <b>Better order found:</b> ${nbad(show) < nbad(plan) ? `fits ${show.res.length - nbad(show)} stops instead of ${plan.res.length - nbad(plan)}` : `same number of stops, but done ~${plan.finish - show.finish > 0 ? plan.finish - show.finish : 0} min earlier and less rushing`} — the #numbers show the new order (places that close early go first).</div>` : ""}
+        ${show.res.length - bad.length} stops still fit · you'd finish around <b>${hm(show.finish)}</b>.
+        ${bad.length ? `<div class="rpbad">❌ Won't make it (${bad.length}): ${bad.join(" · ")} — tap <b>📌 later</b> on those to keep them for another day.</div>` : ""}
+        ${warn.length ? `<div class="rpwarn">⚠️ Tight: ${warn.join(" · ")}</div>` : ""}
+        ${opt.length ? `<div class="ms">Skipping the ⭐ optional stops (${opt.length}) would free up ~${optMin} min.</div>` : ""}
+        <div class="mvrow mt-2"><button type="button" class="btn btn-sm rpgo" onclick="TripApp.retimeApply()">✅ Use ${reordered ? "this order + these times" : "these times"}</button>
+        <button type="button" class="btn btn-sm btn-link" onclick="TripApp.replan('${d}')">Hide</button></div>
+        <div class="ms">Estimates: walking 4.5 km/h, or ~10 min + the ride by U/S-Bahn, tram or bus. Your ticks and notes stay with each stop.</div></div>`;
+    },
+    retimeApply() {
+      const r = window.__rp; if (!r) return; const s = state(), tid = window.__tid;
+      s.retime = s.retime || {}; s.retime[tid] = s.retime[tid] || {};
+      s.retime[tid][r.d] = Object.assign({}, s.retime[tid][r.d] || {}, r.times);
+      if (r.order) { s.order = s.order || {}; s.order[tid] = s.order[tid] || {}; s.order[tid][r.d] = r.order; }
+      save(s);
+    },
+    retimeReset(d) {
+      const s = state(), tid = window.__tid; s.retime = s.retime || {}; s.retime[tid] = s.retime[tid] || {}; s.retime[tid][d] = null;
+      if (s.order && s.order[tid]) s.order[tid][d] = null; save(s);
     },
     rcZoom(img) {
       const o = document.createElement("div"); o.className = "rczoom";
@@ -1367,6 +1447,28 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       if (li && !li.parentNode.querySelector(".movep")) { window.TripApp.moveUI(k, li.closest("ol").dataset.date); mvReopen = null; } }, 60);
   });
 
+  function legMin(a, b) {   // same model as the server: walk ≤1.3 km at 4.5 km/h, else ~10 min + ride at 22 km/h
+    const R = 6371, r = x => x * Math.PI / 180, la1 = r(+a.dataset.lat), la2 = r(+b.dataset.lat), dl = r(+b.dataset.lon - +a.dataset.lon), dp = la2 - la1;
+    const km = 2 * R * Math.asin(Math.sqrt(Math.sin(dp / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dl / 2) ** 2)) * 1.3;
+    if (km < 0.15) return 0; return km <= 1.3 ? Math.max(2, Math.round(km / 4.5 * 60)) : Math.round(10 + km / 22 * 60);
+  }
+  function liveHours() {   // 🕒 live: closes soon / closed now / opens at — Today tab only
+    const now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+    const hm = x => `${String(Math.floor(x / 60) % 24).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
+    document.querySelectorAll("#today .stops li[data-oc]").forEach(li => {
+      li.querySelectorAll(".live").forEach(x => x.remove()); li.classList.remove("shutnow");
+      const oc = li.dataset.oc; if (oc === "closed" || li.classList.contains("done") || li.classList.contains("skipped")) return;
+      const [o, c] = oc.split("-").map(Number); let h = "";
+      if (m >= c) { h = `<span class="live shut">🔒 closed now (shut ${hm(c)})</span>`; li.classList.add("shutnow"); }
+      else if (c - m <= 60) h = `<span class="live soon">⏳ closes in ${c - m} min</span>`;
+      else if (m < o) h = `<span class="live opens">opens ${hm(o)}</span>`;
+      else h = `<span class="live open">open now · till ${hm(c)}</span>`;
+      const div = li.querySelector(":scope > div"); if (div) { const pl = div.querySelector(".pl"); (pl || div).insertAdjacentHTML(pl ? "beforebegin" : "beforeend", h); }
+    });
+  }
+  setInterval(liveHours, 60000);
+  $(document).on("shiny:value", e => { if (e.name === "today") setTimeout(liveHours, 50); });
+
   function nextUp() {
     const box = document.getElementById("nextup"); if (!box) return;
     const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
@@ -1384,7 +1486,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       html = `⏭ <b>Next: ${nxt.hm}</b> ${nxt.txt} — in ${fmt(d)}`;
       if (d <= 20) { html += " · <b>time to start moving</b>"; cls += " soon"; }
     } else if (mins - nxt.t <= 30) { html = `📍 <b>Now: ${nxt.hm}</b> ${nxt.txt} — tick it off when you're done.`; cls += " now"; }
-    else { html = `⏰ <b>Running behind</b> — ${nxt.txt} was at ${nxt.hm}. Move on, or tick it off / skip it.`; cls += " late"; }
+    else { html = `⏰ <b>Running behind</b> — ${nxt.txt} was at ${nxt.hm}. <a href="#" onclick="document.querySelector('.rpbtn').click();return false">Re-plan from now →</a>`; cls += " late"; }
     box.className = cls; box.style.display = "block"; box.innerHTML = html;
   }
   setInterval(nextUp, 30000);

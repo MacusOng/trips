@@ -537,6 +537,41 @@ def server(input, output, session):
         out.sort(key=lambda x: x["score"])
         return [{k: v for k, v in o.items() if k != "score"} for o in out[:3]]
 
+    def hours_for(place, iso):
+        """Opening hours for a place on a date → None (unknown) | "closed" | (open_min, close_min)."""
+        oh = (trip().get("opening") or {}).get(place or "")
+        if not oh:
+            return None
+        v = oh["d"][iso] if iso in oh.get("d", {}) else oh["w"][date.fromisoformat(iso).weekday()]
+        if not v:
+            return "closed"
+        o, c = v.split("-")
+        return (_mins(o), _mins(c))
+
+    def leg(a, b):
+        """Rough door-to-door time between two stops: walk if close, else U/S-Bahn/tram/bus."""
+        km = _km((a["lat"], a["lon"]), (b["lat"], b["lon"]))
+        if km < 0.15:
+            return None
+        if km <= 1.3:
+            return ("walk", max(2, round(km / 4.5 * 60)), km)
+        return ("transit", round(10 + km / 22 * 60), km)
+
+    def stay_mins(s):
+        """How long you'll spend at a stop: from the text (~1 h, ~45 min) or a sensible default."""
+        t = s.get("text", "")
+        m = re.search(r"~\s*(\d+)(½)?\s*(?:–\s*\d+½?\s*)?h\b", t)
+        if m:
+            return int(m.group(1)) * 60 + (30 if m.group(2) else 0)
+        m = re.search(r"~\s*(\d+)\s*min\b", t)
+        if m and int(m.group(1)) >= 10:
+            return int(m.group(1))
+        if s.get("station"):
+            return 10
+        if s.get("entry") == "pass" or "museum" in t.lower():
+            return 75
+        return 45 if s.get("sight") else 25
+
     def stop_list(day, today_view=False):
         ticks = tstate("stops")
         snotes = tstate("snotes") or {}
@@ -553,6 +588,45 @@ def server(input, output, session):
             except Exception:
                 sg = []
             return f' data-sug="{esc(json.dumps(sg, ensure_ascii=False))}"' if sg else ""
+
+        rt = ((tstate("retime") or {}).get(day["date"]) or {})
+        route = [(k, s2) for k, s2, _ in seq if "lat" in s2 and not s2.get("moved")
+                 and not (not k.endswith("~L") and ((later.get(k) or {}).get("date") or (later.get(k) or {}).get("park")))
+                 and ticks.get(k[:-2] if k.endswith("~L") else k) != "skip"]
+        nxt_of = {route[n][0]: route[n + 1][1] for n in range(len(route) - 1)}
+
+        def legtxt(k, s2, done):
+            nb = nxt_of.get(k)
+            if not nb or done:
+                return ""
+            lg = leg(s2, nb)
+            if not lg:
+                return '<div class="leg">↓ next stop is right here</div>'
+            md, mn, km = lg
+            return (f'<div class="leg">↓ {mn} min walk · {km:.1f} km</div>' if md == "walk"
+                    else f'<div class="leg">↓ ~{mn} min by U/S-Bahn, tram or bus · {km:.1f} km</div>')
+
+        def live_attrs(k, s2):
+            out = f' data-dur="{stay_mins(s2)}"'
+            if "lat" in s2:
+                out += f' data-lat="{s2["lat"]:.5f}" data-lon="{s2["lon"]:.5f}"'
+            hf = hours_for(s2.get("place"), day["date"])
+            if hf == "closed":
+                out += ' data-oc="closed"'
+            elif hf:
+                out += f' data-oc="{hf[0]}-{hf[1]}"'
+            return out
+
+        def closed_tag(s2, done):
+            if done or hours_for(s2.get("place"), day["date"]) != "closed":
+                return ""
+            return ' <span class="hrs warn">🔒 closed on this day — move it</span>'
+
+        def tm_html(k, s2):
+            nt = rt.get(k)
+            if nt and nt != s2.get("time"):
+                return f'<span class="tm rtm">{esc(nt)}<s>{esc(s2.get("time", ""))}</s></span>'
+            return f'<span class="tm">{esc(s2.get("time", ""))}</span>'
         dc = ",".join(f'{d["date"]}|{fmt_day(d["date"])}|{len(d["stops"])}' for d in trip()["days"] if d["date"] >= today_iso)
         for key, s, moved_from in seq:
             copy = key.endswith("~L")
@@ -568,10 +642,10 @@ def server(input, output, session):
                 sk = (f' <span class="resvtag">📌 reserved from {fmt_day(rf)}</span>{hrs}'
                       f' <a class="skp" href="#" onclick="TripApp.laterUI(\'{tkey}\',\'{rf}\');return false">change</a>'
                       f' <a class="skp" href="#" onclick="TripApp.laterReset(\'{tkey}\');return false">undo</a>')
-                rows.append(f'<li class="resvcopy{" done" if done and done != "skip" else ""}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}>'
+                rows.append(f'<li class="resvcopy{" done" if done and done != "skip" else ""}" data-k="{key}" data-t="{esc(rt.get(key) or s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}{live_attrs(key, s)}>'
                             f'<input type="checkbox" class="stk" {"checked" if done and done != "skip" else ""} aria-label="Done" '
                             f'onchange="TripApp.toggle(\'stops\',\'{tkey}\',this.checked)">'
-                            f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{sk}</div></li>')
+                            f'{tm_html(key, s)}<div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{closed_tag(s, done)}{sk}{legtxt(key, s, done)}</div></li>')
                 continue
             done = ticks.get(key, False)
             link = f' <a href="{gmaps(s["lat"], s["lon"])}" target="_blank">map ↗</a>' if "lat" in s else ""
@@ -614,10 +688,11 @@ def server(input, output, session):
             if sn.get("text"):
                 sk += (f'<div class="snote">💬 {esc(sn["text"]).replace(chr(10), "<br>")}'
                        f'<span class="ms"> · {esc(sn.get("lt", ""))}</span></div>')
-            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd and not resv else ""}{sug_attr(key, s, day["date"]) if not done else ""}>'
+            off = bool(mvd or resv or skip)
+            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(rt.get(key) or s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd and not resv else ""}{sug_attr(key, s, day["date"]) if not done else ""}{live_attrs(key, s) if not off else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
-                        f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{sk}</div></li>')
+                        f'{tm_html(key, s)}<div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{closed_tag(s, done or off)}{sk}{legtxt(key, s, done or off)}</div></li>')
         if today_view:
             for aid, a in sorted((tstate("adhoc") or {}).items(), key=lambda kv: (kv[1] or {}).get("at", "")):
                 if a and a.get("date") == day["date"]:
@@ -651,7 +726,10 @@ def server(input, output, session):
             plink += (' <a class="passlink" href="#" onclick="TripApp.goBooks();return false">📚 Book shortlist</a>')
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{pass_banner(day["date"])}{warns}{note}'
-                + ('<div id="daydonut" class="daydonut"></div><div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
+                + ('<div id="daydonut" class="daydonut"></div><div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>'
+                   f'<div class="replan"><button type="button" class="btn btn-sm rpbtn" onclick="TripApp.replan(\'{day["date"]}\')">⏰ Running late? Re-plan from now</button>'
+                   + (f' <a class="skp" href="#" onclick="TripApp.retimeReset(\'{day["date"]}\');return false">↺ back to the original plan</a>' if rt else "")
+                   + '<div id="replanbox"></div></div>' if today_view else '')
                 + f'{parked}{plink}<ol class="stops" data-date="{day["date"]}" data-dc="{dc}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
                 + orig_html(day)
                 + (f'<div class="adhocf"><input id="adhoc_txt" class="form-control form-control-sm" placeholder="+ A sight I did on the fly (e.g. Hallgrímskirkja tower)">'
