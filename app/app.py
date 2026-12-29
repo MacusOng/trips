@@ -1567,7 +1567,7 @@ def server(input, output, session):
             want, tot, body = 0, 0.0, ""
             rc_imgs = set(rc.get("imgs") or [])
             for ci, (cname, cdesc) in enumerate(rc["cats"]):
-                its = [x for x in rc["items"] if x["cat"] == ci]
+                its = sorted((x for x in rc["items"] if x["cat"] == ci), key=lambda x: -x.get("stars", 3))
                 if not its:
                     continue
                 rows = ""
@@ -1583,6 +1583,7 @@ def server(input, output, session):
                     rows += (f'<label class="ck ap rcl{" rcpick" if x["pick"] else ""}"><input type="checkbox" {"checked" if on else ""} '
                              f'onchange="TripApp.toggle(\'checks\',\'{rid}\',this.checked)">{img}'
                              f'<span>{"⭐ " if x["pick"] else ""}<b lang="de">{esc(x["de"])}</b> <span class="rclv {lcls}">{esc(lvl)}</span>'
+                             f'<div class="rcstar" aria-label="{x.get("stars", 3)} of 5">{"★" * x.get("stars", 3)}<span>{"★" * (5 - x.get("stars", 3))}</span></div>'
                              f'<div class="rcen">🇬🇧 {esc(x["en"])} · <i>{esc(x["author"])}</i></div>'
                              + (f'<div class="ms">{esc(x["note"])}</div>' if x["note"] else "") +
                              f'</span><b class="ccp">≈€{x["eur"]:.0f}</b></label>')
