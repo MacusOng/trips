@@ -549,3 +549,6 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .bcrow { margin-top: 6px; } .bcin { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } .bcin label { min-width: 0; font-size: .72rem; color: var(--muted, #8a8f98); }
 .bcv { margin-top: 6px; font-size: .9rem; font-weight: 600; } .bcv .muted { font-weight: 400; font-size: .78rem; }
 .bcsum { background: rgba(184,134,11,.12); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: .9rem; }
+
+.hrs { display: inline-block; font-size: .72rem; background: rgba(13,110,253,.10); color: #3d6fb6; border-radius: 6px; padding: 1px 6px; margin: 2px 2px 0 0; }
+.hrs.warn { background: rgba(220,53,69,.12); color: #c0392b; font-weight: 600; }

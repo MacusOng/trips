@@ -444,6 +444,9 @@ def server(input, output, session):
             elif s.get("optional"):
                 cls += " opt"
                 sk = ' <span class="opttag">⭐ nice-to-hit · skip if you\'re tired or late</span>' + sk
+            if s.get("hours") and not done:
+                hw = "⚠" in s["hours"]
+                sk = f' <span class="hrs{" warn" if hw else ""}">🕒 {esc(s["hours"])}</span>' + sk
             mvd = s.get("moved") if not done else None
             if mvd:   # not done that day: keep the original plan, say where it went
                 cls += " movedaway" + (" missed" if s.get("moved_kind") == "missed" else "")
