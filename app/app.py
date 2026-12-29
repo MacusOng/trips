@@ -115,9 +115,12 @@ app_ui = ui.page_fluid(
                  ui.output_ui("packing"), value="pack"),
     ui.nav_panel("€ Spend",
                  ui.div(
-                     ui.HTML('<div class="scan"><label class="btn btn-outline-secondary w-100">📷 Scan receipt'
+                     ui.HTML('<div class="scan"><div class="scanbtns"><label class="btn btn-outline-secondary">📷 Scan receipt'
                              '<input type="file" id="rcpt" accept="image/*" capture="environment" hidden '
                              'onchange="TripApp.scan(this)"></label>'
+                             '<label class="btn btn-outline-secondary">🖼️ Upload screenshot'
+                             '<input type="file" id="rcpt_up" accept="image/*" hidden '
+                             'onchange="TripApp.scan(this)"></label></div>'
                              '<div id="scan_box" class="scanbox"><img id="scan_prev" alt=""><div id="scan_msg"></div>'
                              '<a href="#" onclick="TripApp.clearScan();return false">✕ discard photos</a>'
                              '<label class="btn btn-sm btn-outline-secondary mb-0 ms-2">+ more photos<input type="file" accept="image/*" multiple hidden onchange="TripApp.scanMore(this)"></label>'
@@ -1516,6 +1519,7 @@ def server(input, output, session):
              f'<div class="col-6"><label class="small muted">Cur</label><select id="g_cur" class="form-select">{copt}</select></div></div>'
              f'<label class="small mt-2 d-block"><input type="checkbox" id="g_log" checked> Also log as a Souvenir expense (cash)</label>'
              f'<label class="btn btn-sm btn-outline-secondary mt-2">📷 Photo<input type="file" id="g_photo" accept="image/*" capture="environment" hidden onchange="TripApp.giftPhoto(this)"></label>'
+             f' <label class="btn btn-sm btn-outline-secondary mt-2">🖼️ Upload<input type="file" accept="image/*" hidden onchange="TripApp.giftPhoto(this)"></label>'
              f'<span id="g_pmsg" class="small muted ms-2"></span>'
              f'<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.addGift(\'{esc(city)}\')">Add souvenir</button></div>')
         if gifts:
@@ -1617,6 +1621,7 @@ def server(input, output, session):
              f'<div class="col-6"><label class="small muted">Cur</label><select id="b_cur" class="form-select">{copt}</select></div></div>'
              f'<textarea id="b_note" class="form-control mt-2" rows="2" placeholder="Why you want it, edition, ISBN…"></textarea>'
              f'<label class="btn btn-sm btn-outline-secondary mt-2">📷 Add photo<input type="file" accept="image/*" capture="environment" hidden onchange="TripApp.bookPhoto(this)"></label>'
+             f' <label class="btn btn-sm btn-outline-secondary mt-2">🖼️ Upload<input type="file" accept="image/*" hidden onchange="TripApp.bookPhoto(this)"></label>'
              f'<span class="small muted ms-2">tip: the barcode on the back fills in title + author</span>'
              f'<div id="b_scan" class="small mt-1" style="color:#B8860B"></div>'
              f'<div id="b_pend" class="jpend mt-2"></div>'

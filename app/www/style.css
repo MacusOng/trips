@@ -593,3 +593,4 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .rczoom { position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 9999; display: flex; align-items: center; justify-content: center; }
 .rczoom img { max-width: 80vw; max-height: 80vh; border-radius: 8px; }
 .rcstar { color: #F0B400; font-size: .9rem; letter-spacing: 1px; line-height: 1.1; } .rcstar span { color: rgba(127,127,127,.35); }
+.scanbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .scanbtns .btn { width: 100%; }
