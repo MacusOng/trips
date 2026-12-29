@@ -1544,6 +1544,56 @@ def server(input, output, session):
         return ui.HTML(h)
 
     # ---------- Books to buy later (photo of the cover, where you saw it, price)
+    def shop_and_reclam(t):
+        """🛍️ shopping lists (merch to come back for) + the Reclam pocket-book guide, tickable."""
+        ck = tstate("checks") or {}
+        h = ""
+        merch_total = 0.0
+        for sl in t.get("shoplists", []):
+            rows = ""
+            for it in sl["items"]:
+                iid = f'shop_{it["id"]}'
+                done = ck.get(iid)
+                tag = ('<b class="ent free">YES</b>' if it["status"] == "yes" else '<b class="ent pay">MAYBE</b>')
+                pr = f'<b class="ccp">€{it["price"]:.2f}</b>' if it.get("price") else '<b class="ccp">€?</b>'
+                if it["status"] == "yes" and it.get("price"):
+                    merch_total += it["price"]
+                rows += (f'<label class="ck ap"><input type="checkbox" {"checked" if done else ""} onchange="TripApp.toggle(\'checks\',\'{iid}\',this.checked)">'
+                         f'<span>{tag} {esc(it["name"])}{" <span class=ms>· bought ✓</span>" if done else ""}</span>{pr}</label>')
+            h += (f'<details class="shopl" data-keep="shop_{sl["id"]}" open><summary>🛍️ Come back for: {esc(sl["title"])}</summary>'
+                  f'<div class="ms">🗓 {esc(sl["when"])}</div>{rows}<div class="shopnote">🧾 {esc(sl["note"])}</div></details>')
+        rc = t.get("reclam")
+        if rc:
+            want, tot, body = 0, 0.0, ""
+            for ci, (cname, cdesc) in enumerate(rc["cats"]):
+                its = [x for x in rc["items"] if x["cat"] == ci]
+                if not its:
+                    continue
+                rows = ""
+                for x in its:
+                    rid = "rc_" + re.sub(r"[^a-z0-9]+", "-", x["de"].lower())[:40].strip("-")
+                    on = bool(ck.get(rid))
+                    if on:
+                        want += 1; tot += x["eur"]
+                    lvl = x["level"]
+                    lcls = "w" if lvl == "wordless" else ("e" if lvl.startswith("A") else ("m" if lvl.startswith("B") else ("h" if lvl.startswith("C") else "x")))
+                    rows += (f'<label class="ck ap rcl{" rcpick" if x["pick"] else ""}"><input type="checkbox" {"checked" if on else ""} '
+                             f'onchange="TripApp.toggle(\'checks\',\'{rid}\',this.checked)">'
+                             f'<span>{"⭐ " if x["pick"] else ""}<b lang="de">{esc(x["de"])}</b> <span class="rclv {lcls}">{esc(lvl)}</span>'
+                             f'<div class="rcen">🇬🇧 {esc(x["en"])} · <i>{esc(x["author"])}</i></div>'
+                             + (f'<div class="ms">{esc(x["note"])}</div>' if x["note"] else "") +
+                             f'</span><b class="ccp">≈€{x["eur"]:.0f}</b></label>')
+                body += (f'<div class="rccat"><div class="rcch">{esc(cname)}</div><div class="ms">{esc(cdesc)}</div>{rows}</div>')
+            both = tot + merch_total
+            vat = ("✅ over €50.01 on one receipt — ask for the tax-free form" if both >= 50.01
+                   else f"€{50.01 - both:.2f} more on the same receipt to reach the €50.01 tax-free minimum")
+            h += (f'<details class="rcbox" data-keep="reclam" open><summary>📒 {esc(rc["title"])} · {len(rc["items"])} titles</summary>'
+                  f'<div class="ms">{esc(rc["intro"])}</div>{body}'
+                  f'<div class="rcsum">🧺 <b>{want}</b> picked · ≈ <b>€{tot:.0f}</b> books'
+                  + (f' + €{merch_total:.0f} merch (yes items)' if merch_total else "") +
+                  f'<div class="ms">{vat}</div></div></details>')
+        return h
+
     @render.ui
     def books_ui():
         t = trip()
@@ -1567,6 +1617,7 @@ def server(input, output, session):
              f'<div id="b_scan" class="small mt-1" style="color:#B8860B"></div>'
              f'<div id="b_pend" class="jpend mt-2"></div>'
              f'<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.addBook(\'{esc(city)}\')">Save book</button></div>')
+        h += shop_and_reclam(t)
         if not books:
             return ui.HTML(h + '<p class="muted">No books yet. Snap a cover and save it above.</p>')
         n = {k: sum(1 for b in books if b.get("status", "Want") == k) for k in ("Want", "Bought", "Pass")}

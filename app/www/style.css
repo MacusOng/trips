@@ -572,3 +572,18 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .laterp .lpsug { display: block; width: 100%; text-align: left; margin: 3px 0; font-size: .8rem; border: 1px solid rgba(20,163,163,.5); color: inherit; background: transparent; white-space: normal; }
 .laterp .lpsug.top { background: rgba(20,163,163,.22); border-color: #14A3A3; font-weight: 600; }
 .laterp .lpdup { font-size: .8rem; background: rgba(25,135,84,.15); border-left: 3px solid #198754; padding: 4px 6px; border-radius: 4px; margin: 4px 0; }
+
+/* 🛍️ shopping list + 📒 Reclam guide */
+.shopl, .rcbox { background: rgba(127,127,127,.07); border-radius: 10px; padding: 8px 10px; margin: 10px 0; }
+.shopl summary, .rcbox summary { font-weight: 700; cursor: pointer; }
+.shopnote { font-size: .78rem; margin-top: 6px; background: rgba(13,110,253,.08); border-radius: 6px; padding: 6px 8px; }
+.rccat { margin-top: 10px; } .rcch { font-weight: 700; color: #B8860B; }
+.rcl { align-items: flex-start; } .rcl.rcpick { background: rgba(240,193,0,.12); border-radius: 6px; }
+.rcen { font-size: .78rem; opacity: .85; }
+.rclv { display: inline-block; font-size: .66rem; border-radius: 5px; padding: 0 5px; margin-left: 4px; color: #fff; vertical-align: 1px; }
+.rclv.w { background: #198754; } .rclv.e { background: #20c997; } .rclv.m { background: #fd7e14; } .rclv.h { background: #dc3545; } .rclv.x { background: #6c757d; }
+.rcsum { position: sticky; bottom: 0; background: rgba(240,193,0,.18); border-radius: 8px; padding: 6px 10px; margin-top: 10px; }
+.ck.rcl input:checked + span { text-decoration: none; color: var(--ink); }
+.ck.rcl input:checked + span b[lang] { color: #B8860B; }
+.ck.rcl:has(input:checked) { outline: 2px solid #F0C100; border-radius: 6px; }
+.rcsum { background: var(--bs-body-bg, #111) !important; border: 2px solid #F0C100; z-index: 3; }
