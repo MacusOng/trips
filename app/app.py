@@ -1565,6 +1565,7 @@ def server(input, output, session):
         rc = t.get("reclam")
         if rc:
             want, tot, body = 0, 0.0, ""
+            rc_imgs = set(rc.get("imgs") or [])
             for ci, (cname, cdesc) in enumerate(rc["cats"]):
                 its = [x for x in rc["items"] if x["cat"] == ci]
                 if not its:
@@ -1577,8 +1578,10 @@ def server(input, output, session):
                         want += 1; tot += x["eur"]
                     lvl = x["level"]
                     lcls = "w" if lvl == "wordless" else ("e" if lvl.startswith("A") else ("m" if lvl.startswith("B") else ("h" if lvl.startswith("C") else "x")))
+                    img = (f'<img class="rcimg" src="rc/{rid}.jpg" alt="" loading="lazy" onclick="event.preventDefault();TripApp.rcZoom(this)">'
+                           if rid in rc_imgs else '<span class="rcimg none">📕</span>')
                     rows += (f'<label class="ck ap rcl{" rcpick" if x["pick"] else ""}"><input type="checkbox" {"checked" if on else ""} '
-                             f'onchange="TripApp.toggle(\'checks\',\'{rid}\',this.checked)">'
+                             f'onchange="TripApp.toggle(\'checks\',\'{rid}\',this.checked)">{img}'
                              f'<span>{"⭐ " if x["pick"] else ""}<b lang="de">{esc(x["de"])}</b> <span class="rclv {lcls}">{esc(lvl)}</span>'
                              f'<div class="rcen">🇬🇧 {esc(x["en"])} · <i>{esc(x["author"])}</i></div>'
                              + (f'<div class="ms">{esc(x["note"])}</div>' if x["note"] else "") +

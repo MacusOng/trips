@@ -587,3 +587,8 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .ck.rcl input:checked + span b[lang] { color: #B8860B; }
 .ck.rcl:has(input:checked) { outline: 2px solid #F0C100; border-radius: 6px; }
 .rcsum { background: var(--bs-body-bg, #111) !important; border: 2px solid #F0C100; z-index: 3; }
+
+.rcimg { width: 54px; height: 78px; object-fit: cover; border-radius: 4px; margin: 0 8px 0 4px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,.4); cursor: zoom-in; }
+.rcimg.none { display: inline-flex; align-items: center; justify-content: center; font-size: 26px; background: rgba(127,127,127,.15); box-shadow: none; }
+.rczoom { position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 9999; display: flex; align-items: center; justify-content: center; }
+.rczoom img { max-width: 80vw; max-height: 80vh; border-radius: 8px; }

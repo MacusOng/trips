@@ -1035,6 +1035,10 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const d = p.querySelector(".lpday").value; if (!d) { alert("No later day to pick — park it instead."); return; }
       this._later(key, { date: d, time: p.querySelector(".lptime").value || "", at: new Date().toISOString() });
     },
+    rcZoom(img) {
+      const o = document.createElement("div"); o.className = "rczoom";
+      o.innerHTML = `<img src="${img.src}" alt="">`; o.onclick = () => o.remove(); document.body.appendChild(o);
+    },
     laterPick(key, d, t, after) { this._later(key, { date: d, time: t || "", after: after || "", at: new Date().toISOString() }); },
     laterPark(key) { this._later(key, { park: true, at: new Date().toISOString() }); },
     laterReset(key) { this._later(key, null); },
