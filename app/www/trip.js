@@ -417,7 +417,7 @@
     }
     del.eatsx = [...new Set([...(del.eatsx || []), ...(pd.eatsx || [])])];
     s.eatsx = s.eatsx || {}; s.eatsx[tid] = byId(s.eatsx[tid], p.eatsx, del.eatsx);
-    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order", "later"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     s.snotes = s.snotes || {}; const ln = s.snotes[tid] = s.snotes[tid] || {};   // stop comments: newest wins
@@ -695,7 +695,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid, dayctx: dayCtx(s, tid),
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [], books: (s.books || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, later: (s.later || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -712,7 +712,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "later", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -1005,6 +1005,32 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
         <button type="button" class="btn btn-sm btn-link" onclick="this.closest('.movep').remove()">Cancel</button></div>`;
       li.after(p);
     },
+    laterUI(key, d) {
+      const li = document.querySelector(`.stops li[data-k="${key}"]`) || document.querySelector(`.stops li[data-k="${key}~L"]`)
+        || document.querySelector(`.parked li[data-pk="${key}"]`); if (!li) return;
+      const host = li.parentNode, old = host.querySelector(".laterp"); if (old) { old.remove(); if (old.dataset.for === key) return; }
+      const dc = (host.dataset.dc || "").split(",").filter(Boolean).map(x => x.split("|")).filter(x => x[0] !== d);
+      const cur = (((state().later || {})[window.__tid]) || {})[key] || {};
+      const tm = (cur.time || li.dataset.t || "").match(/\d{1,2}:\d{2}/);
+      const p = document.createElement("li"); p.className = "laterp"; p.dataset.for = key;
+      p.innerHTML = `<div class="lph">📌 Keep it, do it another day</div>
+        <div class="mvrow"><select class="form-select form-select-sm lpday">${dc.map(x => `<option value="${x[0]}"${x[0] === cur.date ? " selected" : ""}>${x[1]} · ${x[2]} stops</option>`).join("")}</select>
+        <input type="time" class="form-control form-control-sm lptime" value="${tm ? tm[0].padStart(5, "0") : ""}"></div>
+        <div class="mvrow"><button type="button" class="btn btn-sm lpgo" onclick="TripApp.laterSave('${key}')">📌 Reserve for this day</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.laterPark('${key}')">🅿️ Park — decide later</button>
+        ${cur.date || cur.park ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="TripApp.laterReset('${key}')">↩︎ Back to original</button>` : ""}
+        <button type="button" class="btn btn-sm btn-link" onclick="this.closest('.laterp').remove()">Cancel</button></div>
+        <div class="ms">The original stays on its day (greyed). Check the 🕒 opening hours for the day you pick.</div>`;
+      li.after(p);
+    },
+    _later(key, v) { const s = state(), tid = window.__tid; s.later = s.later || {}; s.later[tid] = s.later[tid] || {}; s.later[tid][key] = v; save(s); },
+    laterSave(key) {
+      const p = document.querySelector(`.laterp[data-for="${key}"]`); if (!p) return;
+      const d = p.querySelector(".lpday").value; if (!d) { alert("No later day to pick — park it instead."); return; }
+      this._later(key, { date: d, time: p.querySelector(".lptime").value || "", at: new Date().toISOString() });
+    },
+    laterPark(key) { this._later(key, { park: true, at: new Date().toISOString() }); },
+    laterReset(key) { this._later(key, null); },
     moveStep(key, dir) {
       const li = document.querySelector(`.stops li[data-k="${key}"]`); if (!li) return;
       const ol = li.closest("ol"), panel = ol.querySelector(".movep");
@@ -1249,7 +1275,7 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     let done = 0, skip = 0, behind = 0, ahead = 0;
     lis.forEach(li => {
       if (li.classList.contains("done")) done++;
-      else if (li.classList.contains("skipped")) skip++;
+      else if (li.classList.contains("skipped") || li.classList.contains("reserved") || li.classList.contains("movedaway")) skip++;
       else { const m = (li.dataset.t || li.dataset.txt || li.textContent || "").match(/(\d{1,2}):(\d{2})/);
         if (m && (+m[1] * 60 + +m[2] + 30) < mins) behind++; else ahead++; }
     });

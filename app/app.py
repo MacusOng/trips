@@ -368,6 +368,16 @@ def server(input, output, session):
                 retimed = d["date"] == day["date"] and m.get("time") and m["time"] != st.get("time")
                 # a stop you re-timed on its own day re-slots by its new time, like one moved in from another day
                 (mine if d["date"] == day["date"] and not retimed else incoming).append((k, st2, None if d["date"] == day["date"] else d["date"]))
+        later = tstate("later") or {}
+        for d in trip()["days"]:   # 📌 reserved copies from other days (the original stays on its own day)
+            if d["date"] == day["date"]:
+                continue
+            for i, st in enumerate(d["stops"]):
+                k = f'{d["date"]}_{i}'
+                lt = later.get(k) or {}
+                if lt.get("date") == day["date"]:
+                    st2 = dict(st, time=lt.get("time") or st.get("time", ""), _resv_from=d["date"])
+                    incoming.append((k + "~L", st2, None))
         seq = list(mine)
         for item in incoming:   # moved in from another day: slot in by time, else at the end
             t = _mins(item[1]["time"]); pos = len(seq)
@@ -436,7 +446,28 @@ def server(input, output, session):
         snotes = tstate("snotes") or {}
         rows = []
         seq = day_stops(day)
+        later = tstate("later") or {}
+        today_iso = date.today().isoformat()
+        dc = ",".join(f'{d["date"]}|{fmt_day(d["date"])}|{len(d["stops"])}' for d in trip()["days"] if d["date"] >= today_iso)
         for key, s, moved_from in seq:
+            copy = key.endswith("~L")
+            tkey = key[:-2] if copy else key       # a reserved copy shares its original's tick
+            if copy:
+                done = ticks.get(tkey, False)
+                rf = s["_resv_from"]
+                sight = s.get("sight", False)
+                link = f' <a href="{gmaps(s["lat"], s["lon"])}" target="_blank">map ↗</a>' if "lat" in s else ""
+                place = f'<div class="pl">{esc(s["place"])}{link}</div>' if "place" in s else ""
+                hrs = (f' <span class="hrs{" warn" if "⚠" in s["hours"] else ""}">🕒 {esc(s["hours"])}</span>'
+                       if s.get("hours") and not done else "")
+                sk = (f' <span class="resvtag">📌 reserved from {fmt_day(rf)}</span>{hrs}'
+                      f' <a class="skp" href="#" onclick="TripApp.laterUI(\'{tkey}\',\'{rf}\');return false">change</a>'
+                      f' <a class="skp" href="#" onclick="TripApp.laterReset(\'{tkey}\');return false">undo</a>')
+                rows.append(f'<li class="resvcopy{" done" if done and done != "skip" else ""}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight else ""}>'
+                            f'<input type="checkbox" class="stk" {"checked" if done and done != "skip" else ""} aria-label="Done" '
+                            f'onchange="TripApp.toggle(\'stops\',\'{tkey}\',this.checked)">'
+                            f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{sk}</div></li>')
+                continue
             done = ticks.get(key, False)
             link = f' <a href="{gmaps(s["lat"], s["lon"])}" target="_blank">map ↗</a>' if "lat" in s else ""
             place = f'<div class="pl">{esc(s["place"])}{link}</div>' if "place" in s else ""
@@ -458,18 +489,27 @@ def server(input, output, session):
             if s.get("hours") and not done:
                 hw = "⚠" in s["hours"]
                 sk = f' <span class="hrs{" warn" if hw else ""}">🕒 {esc(s["hours"])}</span>' + sk
+            lt = later.get(key) or {}
+            resv = (lt.get("date") or lt.get("park")) and not done
+            if resv:   # 📌 kept on this day, greyed, saying where it went
+                cls += " reserved"
+                where = (f'reserved for {fmt_day(lt["date"])}{" " + esc(lt["time"]) if lt.get("time") else ""}'
+                         if lt.get("date") else "parked — decide later")
+                sk = (f' <span class="resvtag">📌 {where}</span>'
+                      f' <a class="skp" href="#" onclick="TripApp.laterReset(\'{key}\');return false">undo</a>') + sk
             mvd = s.get("moved") if not done else None
             if mvd:   # not done that day: keep the original plan, say where it went
                 cls += " movedaway" + (" missed" if s.get("moved_kind") == "missed" else "")
                 sk = (f' <span class="movedtag">{"✖️ not done ·" if s.get("moved_kind") == "missed" else ("🚫 dropped ·" if s.get("moved_kind") == "dropped" else "➡️ not done ·")} {esc(mvd)}</span>') + sk
-            mv = (f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
+            mv = ((f' <a class="skp" href="#" onclick="TripApp.laterUI(\'{key}\',\'{day["date"]}\');return false">📌 later</a>' if not done and not resv else "")
+                  + f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
                   + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
             sn = (snotes.get(key) or {}) if isinstance(snotes.get(key), dict) else {}
             sk += mv + (f' <a class="skp" href="#" onclick="TripApp.sNote(\'{key}\');return false">💬 {"edit note" if sn.get("text") else "note"}</a>')
             if sn.get("text"):
                 sk += (f'<div class="snote">💬 {esc(sn["text"]).replace(chr(10), "<br>")}'
                        f'<span class="ms"> · {esc(sn.get("lt", ""))}</span></div>')
-            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd else ""}>'
+            rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd and not resv else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
                         f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{sk}</div></li>')
@@ -482,7 +522,20 @@ def server(input, output, session):
         note = f'<div class="note">⚠ {esc(day["note"])}</div>' if day.get("note") else ""
         warns = "".join(warn_html(x) for x in transit_for(day["date"]))
         col = CITY_COL.get(day["city"], "#555")
-        left = sum(1 for k, _, _ in seq if not ticks.get(k))
+        left = sum(1 for k, _, _ in seq if not ticks.get(k[:-2] if k.endswith("~L") else k))
+        parked = ""
+        if today_view:
+            pk = []
+            for d in trip()["days"]:
+                for i, st in enumerate(d["stops"]):
+                    k = f'{d["date"]}_{i}'
+                    if (later.get(k) or {}).get("park") and not ticks.get(k):
+                        pk.append(f'<li data-pk="{k}" data-t="{esc(st.get("time", ""))}"><b>{esc(st["text"][:90])}</b>'
+                                  f' <span class="ms">· from {fmt_day(d["date"])}</span>'
+                                  f' <a class="skp" href="#" onclick="TripApp.laterUI(\'{k}\',\'{d["date"]}\');return false">place it</a>'
+                                  f' <a class="skp" href="#" onclick="TripApp.laterReset(\'{k}\');return false">back to original</a></li>')
+            if pk:
+                parked = f'<div class="parked"><div class="pkh">📌 Parked · {len(pk)} — pick a day when you know</div><ul data-dc="{dc}">{"".join(pk)}</ul></div>'
         prog = f'<span class="prog">{len(seq) - left}/{len(seq)} done</span>'
         ride = trip().get("last_ride", {}).get(day["city"], "")
         ride = f'<div class="ride">🌙 {esc(ride)}</div>' if ride else ""
@@ -494,7 +547,7 @@ def server(input, output, session):
         return (f'<div class="day" style="--c:{col}"><div class="dh"><b>{fmt_day(day["date"])}</b> · {esc(day["city"])}{prog}'
                 f'<div class="dt">{esc(day["title"])}</div></div>{pass_banner(day["date"])}{warns}{note}'
                 + ('<div id="daydonut" class="daydonut"></div><div id="sightbar" class="sightbar"></div><div id="nextup" class="nextup"></div>' if today_view else '')
-                + f'{plink}<ol class="stops" data-date="{day["date"]}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
+                + f'{parked}{plink}<ol class="stops" data-date="{day["date"]}" data-dc="{dc}" data-days="{",".join(d["date"] for d in trip()["days"])}">{"".join(rows)}</ol>'
                 + orig_html(day)
                 + (f'<div class="adhocf"><input id="adhoc_txt" class="form-control form-control-sm" placeholder="+ A sight I did on the fly (e.g. Hallgrímskirkja tower)">'
                    f'<button type="button" class="btn btn-sm btn-outline-primary" onclick="TripApp.addAdhoc(\'{day["date"]}\')">Add</button></div>' if today_view else '')
@@ -1293,8 +1346,18 @@ def server(input, output, session):
                     notes = jnotes(e, d)
                     itn = ""
                     if d in dbd:
+                        jl = tstate("later") or {}
                         for key, st, _mf in day_stops(dbd[d]):
                             sn = snotes.get(key) or {}
+                            lt = jl.get(key) or {}
+                            if (lt.get("date") or lt.get("park")) and not (tstate("stops") or {}).get(key):
+                                txt = st.get("text", "")
+                                txt = txt if len(txt) <= 70 else txt[:68].rstrip() + "…"
+                                where = f'reserved for {fmt_day(lt["date"])}' if lt.get("date") else "parked"
+                                itn += (f'<li><span class="tm">{esc(st.get("time", ""))}</span> {esc(txt)}'
+                                        f' <span class="resvtag">📌 didn\'t get to · {where}</span>'
+                                        + (f'<div class="snote">💬 {esc(sn["text"])}</div>' if sn.get("text") else "") + '</li>')
+                                continue
                             if sn.get("text"):
                                 txt = st.get("text", "")
                                 txt = txt if len(txt) <= 70 else txt[:68].rstrip() + "…"

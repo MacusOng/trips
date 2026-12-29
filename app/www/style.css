@@ -557,3 +557,13 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .ent.pass { background: #6f42c1; color: #fff; }
 .ent.free { background: #198754; color: #fff; }
 .ent.pay { background: #fd7e14; color: #fff; }
+
+/* 📌 later / reserve — teal */
+.stops li.reserved { opacity: .72; border-left: 3px dashed #14A3A3; padding-left: 6px; border-radius: 4px; }
+.stops li.resvcopy { background: rgba(20,163,163,.14); border-left: 4px solid #14A3A3; border-radius: 6px; padding-left: 6px; }
+.resvtag { display: inline-block; font-size: .72rem; background: #14A3A3; color: #fff; border-radius: 6px; padding: 1px 6px; margin: 2px 2px 0 0; font-weight: 600; }
+.stops li.laterp, .parked li.laterp { display: block; background: rgba(20,163,163,.10); border: 1px solid rgba(20,163,163,.45); border-radius: 8px; padding: 6px; margin: 2px 0 6px; list-style: none; }
+.laterp .lph { font-weight: 600; color: #14A3A3; font-size: .85rem; } .laterp .lpday { max-width: 62%; } .laterp .lptime { max-width: 33%; }
+.laterp .lpgo { background: #14A3A3; color: #fff; border-color: #14A3A3; }
+.parked { background: rgba(20,163,163,.10); border: 1px solid rgba(20,163,163,.4); border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+.parked .pkh { font-weight: 700; color: #14A3A3; font-size: .9rem; } .parked ul { margin: 4px 0 0; padding-left: 18px; font-size: .85rem; }
