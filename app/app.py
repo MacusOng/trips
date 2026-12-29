@@ -79,6 +79,17 @@ def gmaps(lat, lon):
     return f"https://www.google.com/maps/search/?api=1&query={lat},{lon}"
 
 
+def entry_chip(s):
+    e = s.get("entry") or ""
+    if e == "pass":
+        return '<b class="ent pass">🎟️ MUSEUM PASS</b> '
+    if e == "free":
+        return '<b class="ent free">FREE</b> '
+    if e.startswith("pay:"):
+        return f'<b class="ent pay">💶 PAY {esc(e[4:])}</b> '
+    return ""
+
+
 def fmt_day(d):
     return date.fromisoformat(d).strftime("%a %d %b")
 
@@ -461,7 +472,7 @@ def server(input, output, session):
             rows.append(f'<li class="{cls}" data-k="{key}" data-t="{esc(s["time"])}" data-txt="{esc(s["text"])}"{" data-sight=1" if sight and not mvd else ""}>'
                         f'<input type="checkbox" class="stk" {"checked" if done and not skip else ""} aria-label="Done" '
                         f'onchange="TripApp.toggle(\'stops\',\'{key}\',this.checked)">'
-                        f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{esc(s["text"])}{place}{sk}</div></li>')
+                        f'<span class="tm">{esc(s["time"])}</span><div>{"🏛️ " if sight else ""}{entry_chip(s)}{esc(s["text"])}{place}{sk}</div></li>')
         if today_view:
             for aid, a in sorted((tstate("adhoc") or {}).items(), key=lambda kv: (kv[1] or {}).get("at", "")):
                 if a and a.get("date") == day["date"]:
