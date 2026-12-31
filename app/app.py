@@ -1102,6 +1102,44 @@ def server(input, output, session):
         done = [p for p in allp if st.get(p["key"]) == "r"]
         hid = [p for p in allp if st.get(p["key"]) == "h"]
 
+        en_all = tstate("eatnotes") or {}
+        EMO = [("🤤", "drool-worthy"), ("😋", "tasty"), ("🔥", "big flavour"), ("🌶️", "spicy"), ("❤️", "cosy / welcoming"), ("✨", "great vibe"),
+               ("💰", "good value"), ("💸", "pricey"), ("⏳", "long wait"), ("🥶", "cold inside"), ("😐", "meh"), ("👎", "wouldn't go back")]
+        STARS = [("food", "🍴 Food"), ("service", "🙋 Service"), ("vibe", "✨ Vibe"), ("value", "💶 Value")]
+
+        def eat_panel(p):
+            k = p["key"]; en = en_all.get(k) or {}
+            emo, st, dishes, note, rids = en.get("emo") or [], en.get("st") or {}, en.get("dishes") or [], en.get("note") or "", en.get("rids") or []
+            sv = [v for v in st.values() if v]
+            avg = sum(sv) / len(sv) if sv else 0
+            summ = (" ".join(emo) + (f' · ★{avg:.1f}' if avg else "") + (f' · 🍴{len(dishes)}' if dishes else "")
+                    + (f' · 📷{len(rids)}' if rids else "") + (" · 📝" if note else "")) or "tap to add stars, emojis, dishes, photos"
+            chips = "".join(f'<button type="button" class="emo{" on" if e in emo else ""}" title="{esc(lbl)}" '
+                            f'onclick="TripApp.eatEmo(\'{k}\',\'{e}\')">{e}</button>' for e, lbl in EMO)
+            rows = ""
+            for fld, lbl in STARS:
+                v = st.get(fld) or 0
+                rows += (f'<div class="esr"><span class="esl">{lbl}</span>'
+                         + "".join(f'<span class="estar{" on" if n <= v else ""}" onclick="TripApp.eatStar(\'{k}\',\'{fld}\',{n})">★</span>' for n in range(1, 6))
+                         + "</div>")
+            drows = "".join(
+                f'<div class="edish"><button type="button" class="erec{" on" if d.get("rec") else ""}" title="recommend this dish" '
+                f'onclick="TripApp.eatDish(\'{k}\',{i},\'rec\',{str(not d.get("rec")).lower()})">⭐</button>'
+                f'<input class="form-control form-control-sm" value="{esc(d.get("n", ""))}" placeholder="Dish" onchange="TripApp.eatDish(\'{k}\',{i},\'n\',this.value)">'
+                f'<input class="form-control form-control-sm ep" value="{esc(str(d.get("p", "")))}" placeholder="€" inputmode="decimal" onchange="TripApp.eatDish(\'{k}\',{i},\'p\',this.value)">'
+                f'<a href="#" onclick="TripApp.eatDishDel(\'{k}\',{i});return false">✕</a></div>' for i, d in enumerate(dishes))
+            ph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""><a href="#" onclick="TripApp.eatPhotoDel(\'{k}\',\'{esc(r)}\');return false">✕</a></span>' for r in rids)
+            return (f'<details class="eatn" data-keep="eatn_{k}"><summary>📝 <span class="esum">{esc(summ)}</span></summary>'
+                    f'<div class="emos">{chips}</div>{rows}'
+                    f'<div class="esh">🍴 What I ordered <span class="ms">(⭐ = recommend it)</span></div>{drows}'
+                    f'<button type="button" class="btn btn-sm btn-outline-secondary mt-1" onclick="TripApp.eatDishAdd(\'{k}\')">+ dish</button>'
+                    f'<div class="esh">📝 Notes</div><textarea class="form-control form-control-sm" rows="3" placeholder="Anything you want to remember — the staff, the view, what to skip…" '
+                    f'onchange="TripApp.eatNote(\'{k}\',this.value)">{esc(note)}</textarea>'
+                    f'<div class="esh">📷 Food photos</div><div class="jthumbs">{ph}</div>'
+                    f'<label class="btn btn-sm btn-outline-secondary mt-1">🖼️ Attach photos<input type="file" accept="image/*" multiple hidden onchange="TripApp.eatPhotos(this,\'{k}\')"></label>'
+                    f'<div class="mt-2"><button type="button" class="btn btn-sm edraft" data-name="{esc(p["name"])}" data-city="{esc(p["city"])}" onclick="TripApp.eatDraft(\'{k}\',this.dataset.name,this.dataset.city)">✍️ Draft my Google review</button></div>'
+                    f'<div class="edout" id="edout_{k}"></div></details>')
+
         def card(p, mode):
             col = CITY_COL.get(p["city"], "#888")
             q = urllib.parse.quote_plus(f'{p["name"]} {p["city"] if p["city"] in CITY_COL else ""}'.strip())
@@ -1118,6 +1156,8 @@ def server(input, output, session):
                 extra = f'<a href="#" onclick="TripApp.eatDel(\'{k}\');return false">remove</a>'
             else:
                 extra = f'<a href="#" onclick="TripApp.eatSet(\'{k}\', \'h\');return false">hide</a>'
+            if mode != "h":
+                tick += eat_panel(p)
             return (f'<div class="eat" style="--c:{col}"><div class="eh"><b>{esc(p["name"])}</b><span class="ms">{extra}</span></div>'
                     f'<div class="ms">{info}</div><div class="eb">'
                     f'<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query={q}">⭐ Open in Google Maps</a>'
@@ -1126,7 +1166,24 @@ def server(input, output, session):
         n_all = len(todo) + len(done)
         h = (f'<div class="eatsum"><b>🍽 {len(done)} of {n_all} reviewed</b>'
              f'<div class="ms">Places come from your Eating out expenses (the company name, or the note if no company). Open one in Google Maps, write your review there, then tick it.</div></div>')
-        h += '<h5 class="mt-2">To review</h5>' + ("".join(card(p, "") for p in todo) or '<p class="muted">All caught up 🎉</p>')
+        corder = []
+        for d0 in t["days"]:
+            if d0["city"] not in corder:
+                corder.append(d0["city"])
+
+        def by_city(lst, mode):
+            if not lst:
+                return ""
+            groups = {}
+            for p in lst:
+                groups.setdefault(p["city"], []).append(p)
+            out = ""
+            for c in sorted(groups, key=lambda c: (corder.index(c) if c in corder else 99, c)):
+                col = CITY_COL.get(c, "#888")
+                out += (f'<div class="ecity" style="--c:{col}">{esc(c)} <span class="pc">{len(groups[c])}</span></div>'
+                        + "".join(card(p, mode) for p in groups[c]))
+            return out
+        h += '<h5 class="mt-2">To review</h5>' + (by_city(todo, "") or '<p class="muted">All caught up 🎉</p>')
         if unnamed:
             h += f'<div class="ms">{unnamed} Eating out expense{"s" if unnamed > 1 else ""} with no place name — add the company in the Spend tab to list it here.</div>'
         h += ('<div class="card p-3 mt-3"><b>Add a place by hand</b><div class="ms">For a meal you paid by card and didn\'t log, or any place you want to review.</div>'
@@ -1134,7 +1191,7 @@ def server(input, output, session):
               f'<input id="eat_date" type="date" class="form-control mt-2" value="{today_str()}">'
               '<button type="button" class="btn btn-primary w-100 mt-2" onclick="TripApp.eatAdd()">Add place</button></div>')
         if done:
-            h += f'<details class="psec mt-3" style="--c:#4A8"><summary><span><b>Reviewed ✓</b></span><span class="pc">{len(done)}</span></summary>{"".join(card(p, "r") for p in done)}</details>'
+            h += f'<details class="psec mt-3" style="--c:#4A8"><summary><span><b>Reviewed ✓</b></span><span class="pc">{len(done)}</span></summary>{by_city(done, "r")}</details>'
         if hid:
             h += f'<details class="psec mt-2" style="--c:#888"><summary><span><b>Hidden</b> (groceries etc.)</span><span class="pc">{len(hid)}</span></summary>{"".join(card(p, "h") for p in hid)}</details>'
         return ui.HTML(h)

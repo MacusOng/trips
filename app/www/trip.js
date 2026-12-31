@@ -417,7 +417,7 @@
     }
     del.eatsx = [...new Set([...(del.eatsx || []), ...(pd.eatsx || [])])];
     s.eatsx = s.eatsx || {}; s.eatsx[tid] = byId(s.eatsx[tid], p.eatsx, del.eatsx);
-    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order", "later", "retime"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
+    for (const k of ["checks", "stops", "pack", "eats", "adhoc", "moves", "order", "later", "retime", "eatnotes"]) { s[k] = s[k] || {}; s[k][tid] = { ...(p[k] || {}), ...(s[k][tid] || {}) }; }
     s.habits = s.habits || {}; const lh = s.habits[tid] = s.habits[tid] || {};
     for (const [d, h] of Object.entries(p.habits || {})) lh[d] = { ...h, ...(lh[d] || {}) };
     s.snotes = s.snotes || {}; const ln = s.snotes[tid] = s.snotes[tid] || {};   // stop comments: newest wins
@@ -695,7 +695,7 @@
         const payload = { saved_at: new Date().toISOString(), trip: tid, dayctx: dayCtx(s, tid),
           expenses: (s.expenses || {})[tid] || [], journal: (s.journal || {})[tid] || {}, gifts: (s.gifts || {})[tid] || [], books: (s.books || {})[tid] || [],
           checks: (s.checks || {})[tid] || {}, stops: (s.stops || {})[tid] || {}, pack: (s.pack || {})[tid] || {},
-          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, later: (s.later || {})[tid] || {}, retime: (s.retime || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
+          habits: (s.habits || {})[tid] || {}, eats: (s.eats || {})[tid] || {}, adhoc: (s.adhoc || {})[tid] || {}, moves: (s.moves || {})[tid] || {}, later: (s.later || {})[tid] || {}, retime: (s.retime || {})[tid] || {}, eatnotes: (s.eatnotes || {})[tid] || {}, order: (s.order || {})[tid] || {}, eatsx: (s.eatsx || {})[tid] || [], snotes: (s.snotes || {})[tid] || {}, deleted: (s.deleted || {})[tid] || { expenses: [], gifts: [], notes: [] } };
         const res = await gh("PUT", `${base}/state.json`, { message: "trip app sync", content: b64u(JSON.stringify(payload, null, 1)), ...(cur ? { sha: cur.sha } : {}) });
         ls.set(GH_SHA, res.content.sha); ls.set(GH_AT, String(Date.now())); ghStatus();
       } catch (e) {
@@ -712,7 +712,7 @@
         const tid = window.__tid, cur = await gh("GET", `${tid}/state.json`);
         if (!cur) { alert("No backup found yet."); ghStatus(); return; }
         const p = JSON.parse(unb64u(cur.content)), s = state();
-        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "later", "retime", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
+        for (const k of ["expenses", "journal", "gifts", "books", "checks", "stops", "pack", "habits", "eats", "adhoc", "moves", "later", "retime", "eatnotes", "order", "eatsx", "snotes", "deleted"]) { if (p[k] === undefined) continue; s[k] = s[k] || {}; s[k][tid] = p[k]; }
         const ids = photoIds(s), up = [];
         for (const rid of ids) {
           const have = await idbDo("readonly", st => st.get(rid)); if (have) { up.push(rid); continue; }
@@ -976,6 +976,54 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       setTimeout(() => { const d = document.querySelector('details[id^="apps_"][open]') || document.querySelector('details[id^="apps_"]'); if (d) d.scrollIntoView({ behavior: "smooth", block: "start" }); }, 300);
     },
     eatSet(k, v) { const s = state(), tid = window.__tid; s.eats = s.eats || {}; s.eats[tid] = s.eats[tid] || {}; s.eats[tid][k] = v; save(s); },
+    _en(k) { const s = state(), tid = window.__tid; s.eatnotes = s.eatnotes || {}; s.eatnotes[tid] = s.eatnotes[tid] || {};
+      const en = s.eatnotes[tid][k] = Object.assign({ emo: [], st: {}, dishes: [], note: "", rids: [] }, s.eatnotes[tid][k] || {}); en.at = new Date().toISOString(); return [s, en]; },
+    eatEmo(k, e) { const [s, en] = this._en(k); en.emo = en.emo.includes(e) ? en.emo.filter(x => x !== e) : en.emo.concat([e]); save(s); },
+    eatStar(k, f, n) { const [s, en] = this._en(k); en.st = Object.assign({}, en.st); en.st[f] = en.st[f] === n ? 0 : n; save(s); },
+    eatDish(k, i, f, v) { const [s, en] = this._en(k); en.dishes = en.dishes.slice(); en.dishes[i] = Object.assign({}, en.dishes[i]); en.dishes[i][f] = v; save(s); },
+    eatDishAdd(k) { const [s, en] = this._en(k); en.dishes = en.dishes.concat([{ n: "", p: "", rec: false }]); save(s); },
+    eatDishDel(k, i) { const [s, en] = this._en(k); en.dishes = en.dishes.filter((_, n) => n !== i); save(s); },
+    eatNote(k, v) { const [s, en] = this._en(k); en.note = v; save(s); },
+    async eatPhotos(input, k) {
+      const fs = [...(input.files || [])]; input.value = ""; if (!fs.length) return; const ids = [];
+      for (const f of fs) ids.push(await savePhoto(f, 1400));
+      const [s, en] = this._en(k); en.rids = (en.rids || []).concat(ids); save(s);
+    },
+    eatPhotoDel(k, r) { const [s, en] = this._en(k); en.rids = (en.rids || []).filter(x => x !== r); save(s); },
+    eatDraft(k, name, city) {
+      const en = (((state().eatnotes || {})[window.__tid]) || {})[k] || {}, st = en.st || {}, emo = en.emo || [], ds = (en.dishes || []).filter(d => (d.n || "").trim());
+      const sv = Object.values(st).filter(Boolean), avg = sv.length ? sv.reduce((a, b) => a + b, 0) / sv.length : 0, ov = Math.round(avg);
+      const has = e => emo.includes(e), P = [];
+      const open = ov >= 5 ? "Absolutely loved this place!" : ov === 4 ? "Really good spot — glad I found it." : ov === 3 ? "A decent stop." : ov && ov <= 2 ? "Unfortunately, this one didn't work for me." : "Stopped by for a meal.";
+      P.push(`${open} I came to ${name}${city && !/trip/i.test(city) ? " while visiting " + city : ""}${has("❤️") ? " and felt welcome right away" : ""}.`);
+      if (ds.length) {
+        const fmt = d => `the ${d.n.trim()}${d.p ? ` (€${String(d.p).replace(/[^0-9.,]/g, "")})` : ""}`;
+        P.push(`I had ${ds.length === 1 ? fmt(ds[0]) : ds.slice(0, -1).map(fmt).join(", ") + " and " + fmt(ds[ds.length - 1])}.`);
+        const rec = ds.filter(d => d.rec);
+        if (rec.length) P.push(`${rec.map(d => d.n.trim()).join(" and ")} ${rec.length > 1 ? "are" : "is"} the highlight — I'd order ${rec.length > 1 ? "them" : "it"} again in a heartbeat.`);
+      }
+      const fl = [];
+      if (has("🤤")) fl.push("every bite was delicious"); else if (has("😋")) fl.push("the food was tasty");
+      if (has("🔥")) fl.push("the flavours really pack a punch"); if (has("🌶️")) fl.push("there's a nice kick of spice");
+      if (has("😐")) fl.push("it was fine, but nothing special");
+      const sw = { 5: "excellent", 4: "very good", 3: "okay", 2: "below par", 1: "poor" };
+      if (st.food) fl.push(`food-wise I'd call it ${sw[st.food]}`);
+      if (fl.length) P.push(fl[0][0].toUpperCase() + fl.join(", ").slice(1) + ".");
+      const sx = [];
+      if (st.service) sx.push(`service was ${sw[st.service]}`); if (has("⏳")) sx.push("expect a bit of a wait");
+      if (st.vibe || has("✨") || has("🥶")) sx.push(has("✨") || st.vibe >= 4 ? "the atmosphere is lovely" : has("🥶") ? "it was a little cold inside" : `the vibe was ${sw[st.vibe]}`);
+      if (sx.length) P.push(sx[0][0].toUpperCase() + sx.join(", ").slice(1) + ".");
+      const vx = has("💰") || st.value >= 4 ? "Great value for money." : has("💸") || (st.value && st.value <= 2) ? "It's on the pricey side for what you get." : st.value ? "Fair prices." : "";
+      if (vx) P.push(vx);
+      if ((en.note || "").trim()) P.push(en.note.trim());
+      P.push(has("👎") || (ov && ov <= 2) ? "I probably wouldn't return." : ov >= 4 ? "Would definitely come back — recommended!" : "Worth a try if you're in the area.");
+      const txt = P.join(" "), out = document.getElementById("edout_" + k); if (!out) return;
+      out.innerHTML = `<div class="edbox">${ov ? `<div class="ms">Suggested star rating on Google: <b>${"★".repeat(ov)}${"☆".repeat(5 - ov)}</b></div>` : ""}
+        <textarea class="form-control form-control-sm mt-1" rows="7">${txt.replace(/</g, "&lt;")}</textarea>
+        <div class="mvrow mt-1"><button type="button" class="btn btn-sm btn-success" onclick="navigator.clipboard.writeText(this.closest('.edbox').querySelector('textarea').value).then(()=>{this.textContent='✓ Copied'})">📋 Copy</button>
+        <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name + " " + (city || ""))}">⭐ Open in Google Maps</a></div>
+        <div class="ms">Edit it here first if you like — then paste it into Google and attach your food photos.</div></div>`;
+    },
     eatAdd() {
       const n = (document.getElementById("eat_name").value || "").trim(), d = document.getElementById("eat_date").value;
       if (!n || !d) return;
