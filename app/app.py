@@ -1694,7 +1694,7 @@ def server(input, output, session):
         ck = tstate("checks") or {}
         get, maybe, done = [], [], []
         for b in tstate("books") or []:
-            if "dussman" not in (b.get("where") or "").lower() or b.get("status") == "Pass":
+            if "dussman" not in (b.get("where") or "").lower() or b.get("status") == "Pass" or b.get("ca_buy"):
                 continue
             ph = (f'<span class="jth sm" data-rid="{esc(b["rids"][0])}"><img alt=""></span>' if b.get("rids") else '<span class="dno">📖</span>')
             bid, got = esc(b["id"]), b.get("status") == "Bought"
@@ -1809,6 +1809,28 @@ def server(input, output, session):
                   f'<div class="ms">{vat}</div></div></details>')
         return h
 
+    def amazon_box(books):
+        """🍁 Books he decided to order from Amazon.ca at home instead of carrying them from Berlin."""
+        am = [b for b in books if b.get("ca_buy") and b.get("status", "Want") == "Want"]
+        if not am:
+            return ""
+        tot, unp, rows = 0.0, 0, ""
+        for b in am:
+            isbn = (re.search(r"97[89]\d{10}|\b\d{9}[\dX]\b", b.get("note", "")) or [None])[0]
+            q = urllib.parse.quote_plus(isbn or " ".join(x for x in (b.get("title", ""), b.get("author", "")) if x))
+            home = ((b.get("ca") or 0) + (b.get("ship") or 0)) * (1 + b.get("tax", 5) / 100) if b.get("ca") else 0
+            tot += home; unp += not home
+            bid = esc(b["id"])
+            rows += (f'<div class="drow"><input type="checkbox" aria-label="Ordered" onchange="TripApp.bookStatus(\'{bid}\',\'Bought\')">'
+                     f'<div class="dtx"><b>{esc(b.get("title", ""))}</b><div class="dsub">{esc(b.get("author", ""))}</div>'
+                     f'<a href="https://www.amazon.ca/s?k={q}" target="_blank">🛒 Open on Amazon.ca</a></div>'
+                     f'<div class="dr"><b>{f"CA${home:.2f}" if home else "CA$ ?"}</b>'
+                     f'<button type="button" class="dmv" onclick="TripApp.bookCaBuy(\'{bid}\',false)">✕ remove</button></div></div>')
+        g = sum(b.get("g") or 0 for b in am)
+        return (f'<div class="dussbox amzbox" id="amzbox"><div class="dhd"><div class="dt1">🍁 AMAZON LIST · BUY IN CANADA</div>'
+                f'<div class="dsum"><span><b>{len(am)}</b> to order</span><span><b>CA${tot:.2f}</b></span></div>'
+                f'<div class="dt2">Incl. shipping + tax{f" · {unp} without a price yet" if unp else ""}{f" · {g / 1000:.2f} kg you don’t carry" if g else ""}</div></div>{rows}</div>')
+
     @render.ui
     def books_ui():
         t = trip()
@@ -1820,7 +1842,7 @@ def server(input, output, session):
         city = cbd.get(d, "")
         copt = "".join(f'<option{" selected" if c == {"Reykjavík": "ISK", "Penang": "MYR", "Vancouver": "CAD"}.get(city, "EUR") else ""}>{c}</option>'
                        for c in ["EUR", "ISK", "CAD", "USD", "MYR"])
-        h = duss_box(t) + (f'<div class="card p-3 mb-3 bform">'
+        h = duss_box(t) + amazon_box(books) + (f'<div class="card p-3 mb-3 bform">'
              f'<input id="b_title" class="form-control" placeholder="Title">'
              f'<input id="b_author" class="form-control mt-2" placeholder="Author (optional)">'
              f'<input id="b_where" class="form-control mt-2" placeholder="Where you saw it (e.g. Dussmann, 2nd floor)">'
@@ -1853,7 +1875,7 @@ def server(input, output, session):
                 return None
             home = (b["ca"] + b.get("ship", 0)) * (1 + b.get("tax", 5) / 100)
             return here, home
-        vs = [v for v in (verdict(b) for b in books if b.get("status", "Want") == "Want" and not b.get("ca_na")) if v]
+        vs = [v for v in (verdict(b) for b in books if b.get("status", "Want") == "Want" and not b.get("ca_na") and not b.get("ca_buy")) if v]
         if vs:
             buy = [v for v in vs if v[0] <= v[1]]; wait = [v for v in vs if v[0] > v[1]]
             h += (f'<div class="bcsum">🧮 <b>{len(buy)}</b> cheaper in Berlin (save CA${sum(v[1]-v[0] for v in buy):.2f}) · '
@@ -1866,6 +1888,10 @@ def server(input, output, session):
             v = None if b.get("ca_na") else verdict(b)
             if b.get("ca_na"):
                 vt = "✅ Buy in Berlin · not sold in Canada"
+            elif b.get("ca_buy"):
+                vt = "🍁 On your Amazon list · buy in Canada"
+                if v:
+                    vt += f' <span class="muted">(Berlin CA${v[0]:.2f} vs Canada CA${v[1]:.2f})</span>'
             elif v:
                 d = v[1] - v[0]
                 vt = (f'✅ Buy in Berlin · save CA${d:.2f}' if d >= 0 else f'🍁 Wait for Canada · save CA${-d:.2f}')
@@ -1874,7 +1900,7 @@ def server(input, output, session):
                 vt = '<span class="muted">' + ("Fill in the Berlin € price" if not b.get("amt") else "Fill in the Amazon.ca price") + '</span>'
             tax = b.get("tax", 5)
             bid = esc(b["id"])
-            return (f'<details class="bcalc" data-keep="bc_{bid}"{" open" if b.get("ca") or b.get("ca_na") or b.get("ca_note") else ""}><summary>🧮 Berlin vs Canada</summary>'
+            return (f'<details class="bcalc" data-keep="bc_{bid}"{" open" if b.get("ca") or b.get("ca_na") or b.get("ca_buy") or b.get("ca_note") else ""}><summary>🧮 Berlin vs Canada</summary>'
                     f'<div class="bcrow" data-bid="{bid}" data-eur="{b.get("amt", 0)}" data-fx="{fx:.4f}">'
                     f'<a class="btn btn-sm btn-outline-secondary" href="https://www.amazon.ca/s?k={q}" target="_blank">🛒 Amazon.ca</a> '
                     f'<a class="btn btn-sm btn-outline-secondary" href="https://www.indigo.ca/en-ca/search?q={q}" target="_blank">Indigo</a>'
@@ -1892,6 +1918,7 @@ def server(input, output, session):
                     f'<label class="bcw">⚖️ Weight (g)<input type="number" step="1" min="0" class="form-control form-control-sm bc-g" value="{b.get("g", "") or ""}" '
                     f'placeholder="?" onchange="TripApp.bookCaNote(this)"></label>'
                     f'<label class="bcna"><input type="checkbox" class="bc-na" {"checked" if b.get("ca_na") else ""} onchange="TripApp.bookCaNote(this)"> 🚫 Not sold in Canada → put it on my GET list</label>'
+                    f'<label class="bcna"><input type="checkbox" class="bc-am" {"checked" if b.get("ca_buy") else ""} onchange="TripApp.bookCaBuy(\'{bid}\',this.checked)"> 🍁 Add to Amazon list and buy in Canada</label>'
                     f'<label class="bcnote">📝 Note for the nightly sync<textarea class="form-control form-control-sm bc-note" rows="2" '
                     f'placeholder="e.g. only the German edition on Amazon.ca, please check Indigo" onchange="TripApp.bookCaNote(this)">{esc(b.get("ca_note", ""))}</textarea></label>'
                     f'<div class="ms">€1 = CA${fx:.3f} ({esc(fxsrc)}) · Visa ending 3604, no FX fee · Berlin price already includes 7% MwSt</div>'

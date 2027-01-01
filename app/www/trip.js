@@ -854,9 +854,14 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const note = row.querySelector(".bc-note").value.trim(), na = row.querySelector(".bc-na").checked, g = Math.round(parseFloat(row.querySelector(".bc-g").value)) || 0;
       const now = new Date().toISOString();
       if (g !== (b.g || 0)) { b.g = g; b.g_est = false; }
-      if (na && !b.ca_na) b.pick = true;   // only in Berlin → onto the GET list (→ maybe still takes it off)
+      if (na && !b.ca_na) { b.pick = true; b.ca_buy = false; }   // only in Berlin → onto the GET list (→ maybe still takes it off)
       if (note !== (b.ca_note || "") || na !== !!b.ca_na) b.ca_note_at = now;
       b.ca_note = note; b.ca_na = na; b.edited = now; save(s);
+    },
+    bookCaBuy(id, on) {   // my choice beats the price verdict: off the Dussmann box, onto the Amazon list
+      const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id); if (!b) return;
+      b.ca_buy = on; if (on) { b.pick = false; b.ca_na = false; }
+      b.edited = new Date().toISOString(); save(s);
     },
     bookStatus(id, st) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
       if (b) { b.status = st; b.edited = new Date().toISOString(); save(s); } },

@@ -654,3 +654,5 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .dussbox .dw.lt { background: #CDEBD6; } .dussbox .dw.md { background: #FFD98A; } .dussbox .dw.hv { background: #D4001A; color: #fff; }
 .bcw { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .9rem; } .bcw input { width: 110px; }
 @media (max-width: 420px) { .dussbox .drow { gap: 7px; padding: 9px 8px; } .dussbox .dw { width: 54px; font-size: .74rem; } .dussbox .dtx { font-size: .92rem; } }
+
+.dussbox.amzbox { border-color: #1F3A5F; } .amzbox .dhd { background: #1F3A5F; } .amzbox .dt1 { font-size: 1.15rem; } .amzbox { background: #EAF1FA; } .amzbox .drow { background: #EAF1FA; } .amzbox .dtx a { color: #0B5CAD; font-size: .85rem; } .amzbox .dmv { color: #1F3A5F; border-color: #1F3A5F; }
