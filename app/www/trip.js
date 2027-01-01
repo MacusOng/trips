@@ -869,12 +869,56 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       let s = state(); const tid = window.__tid;
       if (document.getElementById("g_log").checked && amt > 0) {
         s = pushExpense({ date: today, amt, cur, cat: "Souvenir", note: `${what} (for ${who})`, pay: "Cash", rid: giftRid || "" });
+        var eid = s.expenses[tid][s.expenses[tid].length - 1].id;
       }
       s.gifts = s.gifts || {}; s.gifts[tid] = s.gifts[tid] || [];
-      s.gifts[tid].push({ id: "g" + Date.now().toString(36), what, for: who, bag, amt, cur, city, date: today, status: bag === "Not packed yet" ? "Bought" : "Packed", rid: giftRid || "" });
+      s.gifts[tid].push({ id: "g" + Date.now().toString(36), what, for: who, bag, amt, cur, city, date: today, status: bag === "Not packed yet" ? "Bought" : "Packed", rid: giftRid || "", eid: eid || "" });
       giftRid = ""; save(s);
     },
-    giftStatus(i, st) { const s = state(), g = s.gifts[window.__tid][i]; if (g) { g.status = st; save(s); } },
+    editGift(i) {
+      const s = state(), g = (s.gifts[window.__tid] || [])[i]; if (!g) return;
+      const open = document.querySelector(".gedbox"); if (open) { const was = open.dataset.i; open.remove(); if (was == i) return; }
+      const row = document.querySelector(`.gift[data-gi="${i}"]`); if (!row) return;
+      const q = v => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      const listOf = id => [...((document.getElementById(id) || {}).options || [])].map(o => o.value);
+      const opt = (list, v) => (list.includes(v) || !v ? list : list.concat([v])).map(x => `<option${x === v ? " selected" : ""}>${q(x)}</option>`).join("");
+      const ex = this._giftExp(s, g);
+      const box = document.createElement("div"); box.className = "gedbox exf"; box.dataset.i = i;
+      box.innerHTML = `
+        <label class="w">What<input class="form-control form-control-sm" data-f="what" value="${q(g.what)}"></label>
+        <label>For<select class="form-select form-select-sm" data-f="for">${opt(listOf("g_for"), g.for)}</select></label>
+        <label>Packed in<select class="form-select form-select-sm" data-f="bag">${opt(listOf("g_bag"), g.bag)}</select></label>
+        <label>Price<input type="number" step="0.01" min="0" class="form-control form-control-sm" data-f="amt" value="${q(g.amt)}"></label>
+        <label>Currency<select class="form-select form-select-sm" data-f="cur">${opt(["EUR", "ISK", "CAD", "USD", "MYR"], g.cur)}</select></label>
+        <label>City<input class="form-control form-control-sm" data-f="city" value="${q(g.city)}"></label>
+        <label>Date<input type="date" class="form-control form-control-sm" data-f="date" value="${q(g.date)}"></label>
+        <label>Status<select class="form-select form-select-sm" data-f="status">${opt(["Bought", "Packed", "Given"], g.status)}</select></label>
+        <div class="w"><div class="ms">Photo</div>${g.rid ? `<div class="jthumbs"><span class="jth sm" data-rid="${q(g.rid)}"><img alt=""></span></div>
+          <label class="small"><input type="checkbox" data-f="nophoto"> Remove this photo</label>` : '<span class="ms">none yet</span>'}
+          <input type="file" accept="image/*" class="form-control form-control-sm mt-1" data-f="photo"></div>
+        ${ex ? `<label class="small w"><input type="checkbox" data-f="syncexp" checked> Also fix its Spend entry (${q(ex.amt)} ${q(ex.cur)} on ${q(ex.date)})</label>` : ""}
+        <div class="w"><button type="button" class="btn btn-sm btn-primary" onclick="TripApp.saveGift(${i})">Save</button>
+        <button type="button" class="btn btn-sm btn-link" onclick="this.closest('.gedbox').remove()">Cancel</button></div>`;
+      row.after(box); fillThumbs();
+    },
+    _giftExp(s, g) {   // the Spend row this souvenir logged (linked id, or the note it was logged with)
+      const ex = s.expenses[window.__tid] || [];
+      return (g.eid && ex.find(e => e.id === g.eid)) || ex.find(e => e.cat === "Souvenir" && e.note === `${g.what} (for ${g.for})` && e.date === g.date) || null;
+    },
+    async saveGift(i) {
+      const box = document.querySelector(`.gedbox[data-i="${i}"]`); if (!box) return;
+      const el = f => box.querySelector(`[data-f="${f}"]`), v = f => (el(f) || {}).value;
+      const what = (v("what") || "").trim(); if (!what) { alert("What is it?"); return; }
+      const f0 = el("photo"), file = f0 && f0.files && f0.files[0]; const nrid = file ? await savePhoto(file, 900) : "";
+      const s = state(), g = (s.gifts[window.__tid] || [])[i]; if (!g) return;
+      const ex = el("syncexp") && el("syncexp").checked ? this._giftExp(s, g) : null;
+      Object.assign(g, { what, for: v("for"), bag: v("bag"), amt: parseFloat(v("amt")) || 0, cur: v("cur"), city: (v("city") || "").trim(),
+                         date: v("date") || g.date, status: v("status"), edited: new Date().toISOString() });
+      if (nrid) g.rid = nrid; else if (el("nophoto") && el("nophoto").checked) g.rid = "";
+      if (ex) { Object.assign(ex, { amt: g.amt, cur: g.cur, date: g.date, note: `${g.what} (for ${g.for})`, edited: g.edited }); g.eid = ex.id; }
+      save(s);
+    },
+    giftStatus(i, st) { const s = state(), g = s.gifts[window.__tid][i]; if (g) { g.status = st; g.edited = new Date().toISOString(); save(s); } },
     delGift(i) {
       if (!confirm("Delete this souvenir? (Any expense it logged stays in Spend.)")) return;
       const s = state(), tid = window.__tid, gone = s.gifts[tid].splice(i, 1)[0];

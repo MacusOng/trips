@@ -622,3 +622,6 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 .erec { background: transparent; border: none; font-size: 1.1rem; filter: grayscale(1); opacity: .4; padding: 0 2px; } .erec.on { filter: none; opacity: 1; }
 .edraft { background: #4285F4; color: #fff; border: none; font-weight: 600; }
 .edbox { background: rgba(66,133,244,.1); border-radius: 8px; padding: 8px; margin-top: 6px; }
+
+.gedit { text-decoration: none; margin-left: 2px; }
+.gedbox { background: var(--card); border-radius: 8px; padding: 8px 10px; margin: -2px 0 8px; border: 1px dashed var(--line); }

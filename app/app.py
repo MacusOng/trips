@@ -1674,9 +1674,10 @@ def server(input, output, session):
                 for g in items:
                     i = gifts.index(g)
                     ph = f'<span class="jth sm" data-rid="{esc(g["rid"])}"><img alt=""></span>' if g.get("rid") else ""
-                    h += (f'<div class="gift st-{g["status"].lower()}">{ph}<div class="gtx"><b>{esc(g["what"])}</b>'
+                    h += (f'<div class="gift st-{g["status"].lower()}" data-gi="{i}">{ph}<div class="gtx"><b>{esc(g["what"])}</b>'
                           f'<div class="ms">{esc(g.get("city", ""))} · {g.get("amt") or 0:g} {g["cur"]} · 🧳 {esc(g["bag"])}</div></div>'
                           f'<button type="button" class="gst" onclick="TripApp.giftStatus({i},\'{nxt[g["status"]]}\')">{g["status"]}</button>'
+                          f'<a href="#" class="gedit" title="Edit" onclick="TripApp.editGift({i});return false">✏️</a>'
                           f'<a href="#" class="gdel" onclick="TripApp.delGift({i});return false">✕</a></div>')
         else:
             h += '<p class="muted">No souvenirs yet. Add the first one above.</p>'
