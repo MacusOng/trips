@@ -849,6 +849,11 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
       const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === row.dataset.bid); if (!b) return;
       b.amt = eur; b.cur = "EUR"; b.ca = ca; b.ship = ship; b.tax = tax; b.edited = new Date().toISOString(); save(s);
     },
+    bookCaNote(el) {   // free note + "not sold in Canada"; synced, so the nightly job can read it
+      const row = el.closest(".bcrow"), s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === row.dataset.bid); if (!b) return;
+      b.ca_note = row.querySelector(".bc-note").value.trim(); b.ca_na = row.querySelector(".bc-na").checked;
+      b.ca_note_at = b.edited = new Date().toISOString(); save(s);
+    },
     bookStatus(id, st) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
       if (b) { b.status = st; b.edited = new Date().toISOString(); save(s); } },
     bookPick(id, on) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);

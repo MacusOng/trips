@@ -1848,7 +1848,7 @@ def server(input, output, session):
                 return None
             home = (b["ca"] + b.get("ship", 0)) * (1 + b.get("tax", 5) / 100)
             return here, home
-        vs = [v for v in (verdict(b) for b in books if b.get("status", "Want") == "Want") if v]
+        vs = [v for v in (verdict(b) for b in books if b.get("status", "Want") == "Want" and not b.get("ca_na")) if v]
         if vs:
             buy = [v for v in vs if v[0] <= v[1]]; wait = [v for v in vs if v[0] > v[1]]
             h += (f'<div class="bcsum">🧮 <b>{len(buy)}</b> cheaper in Berlin (save CA${sum(v[1]-v[0] for v in buy):.2f}) · '
@@ -1858,8 +1858,10 @@ def server(input, output, session):
                 return ""
             isbn = (re.search(r"97[89]\d{10}|\b\d{9}[\dX]\b", b.get("note", "")) or [None])[0]
             q = urllib.parse.quote_plus(isbn or " ".join(x for x in (b.get("title", ""), b.get("author", "")) if x))
-            v = verdict(b)
-            if v:
+            v = None if b.get("ca_na") else verdict(b)
+            if b.get("ca_na"):
+                vt = "✅ Buy in Berlin · not sold in Canada"
+            elif v:
                 d = v[1] - v[0]
                 vt = (f'✅ Buy in Berlin · save CA${d:.2f}' if d >= 0 else f'🍁 Wait for Canada · save CA${-d:.2f}')
                 vt += f' <span class="muted">(Berlin CA${v[0]:.2f} vs Canada CA${v[1]:.2f})</span>'
@@ -1867,7 +1869,7 @@ def server(input, output, session):
                 vt = '<span class="muted">' + ("Fill in the Berlin € price" if not b.get("amt") else "Fill in the Amazon.ca price") + '</span>'
             tax = b.get("tax", 5)
             bid = esc(b["id"])
-            return (f'<details class="bcalc"{" open" if b.get("ca") else ""}><summary>🧮 Berlin vs Canada</summary>'
+            return (f'<details class="bcalc" data-keep="bc_{bid}"{" open" if b.get("ca") or b.get("ca_na") or b.get("ca_note") else ""}><summary>🧮 Berlin vs Canada</summary>'
                     f'<div class="bcrow" data-bid="{bid}" data-eur="{b.get("amt", 0)}" data-fx="{fx:.4f}">'
                     f'<a class="btn btn-sm btn-outline-secondary" href="https://www.amazon.ca/s?k={q}" target="_blank">🛒 Amazon.ca</a> '
                     f'<a class="btn btn-sm btn-outline-secondary" href="https://www.indigo.ca/en-ca/search?q={q}" target="_blank">Indigo</a>'
@@ -1882,6 +1884,9 @@ def server(input, output, session):
                     f'<option value="12"{" selected" if tax == 12 else ""}>12% (non-book)</option>'
                     f'<option value="0"{" selected" if tax == 0 else ""}>0%</option></select></label></div>'
                     f'<div class="bcv">{vt}</div>'
+                    f'<label class="bcna"><input type="checkbox" class="bc-na" {"checked" if b.get("ca_na") else ""} onchange="TripApp.bookCaNote(this)"> 🚫 Not sold in Canada</label>'
+                    f'<label class="bcnote">📝 Note for the nightly sync<textarea class="form-control form-control-sm bc-note" rows="2" '
+                    f'placeholder="e.g. only the German edition on Amazon.ca, please check Indigo" onchange="TripApp.bookCaNote(this)">{esc(b.get("ca_note", ""))}</textarea></label>'
                     f'<div class="ms">€1 = CA${fx:.3f} ({esc(fxsrc)}) · Visa ending 3604, no FX fee · Berlin price already includes 7% MwSt</div>'
                     f'</div></details>')
 
