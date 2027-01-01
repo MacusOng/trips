@@ -625,3 +625,24 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 
 .gedit { text-decoration: none; margin-left: 2px; }
 .gedbox { background: var(--card); border-radius: 8px; padding: 8px 10px; margin: -2px 0 8px; border: 1px dashed var(--line); }
+
+/* 🛍️ Dussmann shopping box: loud on purpose, same colours in every theme */
+.dussbox { background: #FFF3B0; color: #1a1a1a; border: 4px solid #D4001A; border-radius: 14px; overflow: hidden; margin: 4px 0 18px;
+  box-shadow: 0 4px 16px rgba(212,0,26,.35); scroll-margin-top: 150px; color-scheme: light; }
+.dussbox .dhd { background: #D4001A; color: #fff; padding: 10px 14px 12px; }
+.dussbox .dt1 { font-size: 1.35rem; font-weight: 900; letter-spacing: .02em; line-height: 1.15; }
+.dussbox .dt2 { font-size: .78rem; margin-top: 3px; }
+.dussbox .dsum { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; font-size: 1rem; }
+.dussbox .dsum b { font-size: 1.5rem; font-weight: 900; }
+.dussbox .drow { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid rgba(0,0,0,.14); }
+.dussbox .drow input { width: 28px; height: 28px; flex: none; accent-color: #D4001A; }
+.dussbox .drow .jth { margin: 0; flex: none; } .dussbox .drow .jth img { width: 40px; height: 56px; object-fit: cover; border-radius: 4px; }
+.dussbox .dno { display: grid; place-items: center; width: 40px; height: 56px; flex: none; font-size: 1.4rem; background: rgba(0,0,0,.07); border-radius: 4px; }
+.dussbox .dtx { flex: 1; min-width: 0; line-height: 1.25; } .dussbox .dsub { font-size: .8rem; color: #4a4a4a; }
+.dussbox .dr { text-align: right; flex: none; } .dussbox .dr > b { display: block; font-size: 1.02rem; }
+.dussbox .dmv { font-size: .74rem; font-weight: 700; margin-top: 4px; padding: 5px 9px; border: 1.5px solid #A30014; border-radius: 12px; background: #fff; color: #A30014; }
+.dussbox .dtax { padding: 10px 12px; font-size: .84rem; font-weight: 600; }
+.dussbox .dbar { height: 9px; border-radius: 5px; background: rgba(0,0,0,.16); overflow: hidden; margin-bottom: 6px; } .dussbox .dbar i { display: block; height: 100%; background: #1B7F4B; }
+.dussbox .dmore { border-top: 2px solid #D4001A; } .dussbox .dmore summary { padding: 11px 12px; font-weight: 800; color: #1a1a1a; cursor: pointer; }
+.dussbar { display: flex; justify-content: space-between; align-items: center; background: #D4001A; color: #fff !important; text-decoration: none; border: 3px solid #FFD400;
+  border-radius: 12px; padding: 11px 14px; margin: 8px 0; font-size: 1.05rem; }

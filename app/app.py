@@ -771,6 +771,8 @@ def server(input, output, session):
             day = days.get(td) or next((d for d in t["days"] if d["date"] >= td), None)
             if day and day["date"] != td:
                 out.append(f'<div class="hero sm">Free day — next plan: {fmt_day(day["date"])}</div>')
+        if city_by_date().get(td) == "Berlin":
+            out.append(duss_box(t, compact=True))
         # weather for where you are (or where the trip starts)
         wcity = city_by_date().get(td) if t["start"] <= td <= t["end"] else (day["city"] if day else None)
         if wcity in CITY_LL:
@@ -1684,6 +1686,67 @@ def server(input, output, session):
         return ui.HTML(h)
 
     # ---------- Books to buy later (photo of the cover, where you saw it, price)
+    def duss_box(t, compact=False):
+        """🛍️ One loud box: everything still to get at Dussmann (books, merch, Reclam picks), tick as you shop."""
+        ck = tstate("checks") or {}
+        get, maybe, done = [], [], []
+        for b in tstate("books") or []:
+            if "dussman" not in (b.get("where") or "").lower() or b.get("status") == "Pass":
+                continue
+            ph = (f'<span class="jth sm" data-rid="{esc(b["rids"][0])}"><img alt=""></span>' if b.get("rids") else '<span class="dno">📖</span>')
+            bid, got = esc(b["id"]), b.get("status") == "Bought"
+            eur = (b.get("amt") or 0) if b.get("cur", "EUR") == "EUR" else 0
+            x = dict(name=b.get("title", ""), sub=b.get("author", ""), eur=eur, vat=b.get("vat", 7), ph=ph,
+                     tick=f"TripApp.bookStatus('{bid}',this.checked?'Bought':'Want')",
+                     pick=f"TripApp.bookPick('{bid}',{'false' if b.get('pick') else 'true'})", got=got)
+            (done if got else get if b.get("pick") else maybe).append(x)
+        for sl in t.get("shoplists", []):
+            if "dussman" not in sl.get("title", "").lower():
+                continue
+            for it in sl["items"]:
+                iid = f'shop_{it["id"]}'
+                got, pk = bool(ck.get(iid)), ck.get("pick_" + iid, True)
+                x = dict(name=it["name"], sub="", eur=it.get("price") or 0, vat=19, ph='<span class="dno">🎁</span>',
+                         tick=f"TripApp.toggle('checks','{esc(iid)}',this.checked)",
+                         pick=f"TripApp.toggle('checks','pick_{esc(iid)}',{'false' if pk else 'true'})", got=got)
+                (done if got else get if pk else maybe).append(x)
+        rcn, rct = 0, 0.0
+        for r in (t.get("reclam") or {}).get("items", []):
+            if ck.get("rc_" + re.sub(r"[^a-z0-9]+", "-", r["de"].lower())[:40].strip("-")):
+                rcn += 1; rct += r["eur"]
+        if not (get or maybe or rcn) or (compact and not (get or rcn)):
+            return ""
+        tot = sum(x["eur"] for x in get) + rct
+        n = len(get) + rcn
+        if compact:
+            return (f'<a class="dussbar" href="#" onclick="TripApp.goDuss();return false"><span>🛍️ <b>DUSSMANN</b> · {n} to get</span>'
+                    f'<b>€{tot:.2f} ›</b></a>')
+
+        def row(x, kind):
+            mv = "" if kind == "done" else (f'<button type="button" class="dmv" onclick="{x["pick"]}">{"→ maybe" if kind == "get" else "＋ GET"}</button>')
+            pr = f'€{x["eur"]:.2f}' if x["eur"] else "€?"
+            sub = f'<div class="dsub">{esc(x["sub"])}</div>' if x["sub"] else ""
+            return (f'<div class="drow"><input type="checkbox" aria-label="Bought" {"checked" if x["got"] else ""} onchange="{x["tick"]}">{x["ph"]}'
+                    f'<div class="dtx"><b>{esc(x["name"])}</b>{sub}</div><div class="dr"><b>{pr}</b>{mv}</div></div>')
+        vat = sum(x["eur"] * x["vat"] / (100 + x["vat"]) for x in get) + rct * 7 / 107
+        pct = min(100, tot / 50.01 * 100)
+        tax = (f'✅ Over €50.01: pay on ONE receipt + ask for the tax-free form · VAT inside ≈ €{vat:.2f}, before fees' if tot >= 50.01
+               else f'€{50.01 - tot:.2f} short of the €50.01 tax-free minimum')
+        h = (f'<div class="dussbox" id="dussbox"><div class="dhd"><div class="dt1">🛍️ GET AT DUSSMANN</div>'
+             f'<div class="dt2">Friedrichstraße 90 · Mon–Fri 9–24 · Sat 9–23:30 · Sun closed (souvenir shop only)</div>'
+             f'<div class="dsum"><span><b>{n}</b> to get</span><span><b>€{tot:.2f}</b></span></div></div>')
+        h += "".join(row(x, "get") for x in get) or '<div class="dsub p-2">Nothing picked yet. Tap ＋ GET on a maybe below.</div>'
+        if rcn:
+            h += f'<div class="drow"><span class="dno">📒</span><div class="dtx"><b>{rcn} Reclam pick{"s" if rcn > 1 else ""}</b><div class="dsub">ticked in the guide below</div></div><div class="dr"><b>≈€{rct:.2f}</b></div></div>'
+        h += f'<div class="dtax"><div class="dbar"><i style="width:{pct:.0f}%"></i></div>{tax}</div>'
+        if maybe:
+            h += (f'<details class="dmore" data-keep="duss_maybe"><summary>🤔 Maybe · {len(maybe)} · €{sum(x["eur"] for x in maybe):.2f}</summary>'
+                  + "".join(row(x, "maybe") for x in maybe) + "</details>")
+        if done:
+            h += (f'<details class="dmore" data-keep="duss_done"><summary>✅ Got it · {len(done)}</summary>'
+                  + "".join(row(x, "done") for x in done) + "</details>")
+        return h + "</div>"
+
     def shop_and_reclam(t):
         """🛍️ shopping lists (merch to come back for) + the Reclam pocket-book guide, tickable."""
         ck = tstate("checks") or {}
@@ -1749,7 +1812,7 @@ def server(input, output, session):
         city = cbd.get(d, "")
         copt = "".join(f'<option{" selected" if c == {"Reykjavík": "ISK", "Penang": "MYR", "Vancouver": "CAD"}.get(city, "EUR") else ""}>{c}</option>'
                        for c in ["EUR", "ISK", "CAD", "USD", "MYR"])
-        h = (f'<div class="card p-3 mb-3 bform">'
+        h = duss_box(t) + (f'<div class="card p-3 mb-3 bform">'
              f'<input id="b_title" class="form-control" placeholder="Title">'
              f'<input id="b_author" class="form-control mt-2" placeholder="Author (optional)">'
              f'<input id="b_where" class="form-control mt-2" placeholder="Where you saw it (e.g. Dussmann, 2nd floor)">'

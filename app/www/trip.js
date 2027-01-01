@@ -851,6 +851,12 @@ h2{font-size:1.1rem}.g{display:grid;grid-template-columns:repeat(auto-fill,minma
     },
     bookStatus(id, st) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
       if (b) { b.status = st; b.edited = new Date().toISOString(); save(s); } },
+    bookPick(id, on) { const s = state(), b = ((s.books || {})[window.__tid] || []).find(x => x.id === id);
+      if (b) { b.pick = on; b.edited = new Date().toISOString(); save(s); } },
+    goDuss() {
+      const l = document.querySelector('.nav-link[data-value="books"]'); if (l) l.click();
+      setTimeout(() => { const d = document.getElementById("dussbox"); if (d) d.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350);
+    },
     delBook(id) {
       if (!confirm("Delete this book from your list?")) return;
       const s = state(), tid = window.__tid; s.books[tid] = (s.books[tid] || []).filter(x => x.id !== id);
