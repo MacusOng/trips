@@ -1699,7 +1699,7 @@ def server(input, output, session):
             ph = (f'<span class="jth sm" data-rid="{esc(b["rids"][0])}"><img alt=""></span>' if b.get("rids") else '<span class="dno">📖</span>')
             bid, got = esc(b["id"]), b.get("status") == "Bought"
             eur = (b.get("amt") or 0) if b.get("cur", "EUR") == "EUR" else 0
-            x = dict(name=b.get("title", ""), sub=b.get("author", ""), eur=eur, vat=b.get("vat", 7), ph=ph,
+            x = dict(name=b.get("title", ""), sub=b.get("author", ""), eur=eur, vat=b.get("vat", 7), ph=ph, g=b.get("g") or 0, ge=b.get("g_est"),
                      tick=f"TripApp.bookStatus('{bid}',this.checked?'Bought':'Want')",
                      pick=f"TripApp.bookPick('{bid}',{'false' if b.get('pick') else 'true'})", got=got)
             (done if got else get if b.get("pick") else maybe).append(x)
@@ -1721,23 +1721,28 @@ def server(input, output, session):
             return ""
         tot = sum(x["eur"] for x in get) + rct
         n = len(get) + rcn
+        kg, unk = sum(x.get("g", 0) for x in get) / 1000, sum(1 for x in get if not x.get("g")) + rcn
         if compact:
-            return (f'<a class="dussbar" href="#" onclick="TripApp.goDuss();return false"><span>🛍️ <b>DUSSMANN</b> · {n} to get</span>'
+            return (f'<a class="dussbar" href="#" onclick="TripApp.goDuss();return false"><span>🛍️ <b>DUSSMANN</b> · {n} to get · {kg:.1f} kg</span>'
                     f'<b>€{tot:.2f} ›</b></a>')
 
         def row(x, kind):
             mv = "" if kind == "done" else (f'<button type="button" class="dmv" onclick="{x["pick"]}">{"→ maybe" if kind == "get" else "＋ GET"}</button>')
             pr = f'€{x["eur"]:.2f}' if x["eur"] else "€?"
             sub = f'<div class="dsub">{esc(x["sub"])}</div>' if x["sub"] else ""
+            g = x.get("g", 0)
+            wt = (f'<div class="dw {"hv" if g > 600 else "md" if g > 300 else "lt"}">{"≈" if x.get("ge") else ""}{g:,.0f} g</div>' if g
+                  else '<div class="dw">? g</div>')
             return (f'<div class="drow"><input type="checkbox" aria-label="Bought" {"checked" if x["got"] else ""} onchange="{x["tick"]}">{x["ph"]}'
-                    f'<div class="dtx"><b>{esc(x["name"])}</b>{sub}</div><div class="dr"><b>{pr}</b>{mv}</div></div>')
+                    f'<div class="dtx"><b>{esc(x["name"])}</b>{sub}</div>{wt}<div class="dr"><b>{pr}</b>{mv}</div></div>')
         vat = sum(x["eur"] * x["vat"] / (100 + x["vat"]) for x in get) + rct * 7 / 107
         pct = min(100, tot / 50.01 * 100)
         tax = (f'✅ Over €50.01: pay on ONE receipt + ask for the tax-free form · VAT inside ≈ €{vat:.2f}, before fees' if tot >= 50.01
                else f'€{50.01 - tot:.2f} short of the €50.01 tax-free minimum')
         h = (f'<div class="dussbox" id="dussbox"><div class="dhd"><div class="dt1">🛍️ GET AT DUSSMANN</div>'
              f'<div class="dt2">Friedrichstraße 90 · Mon–Fri 9–24 · Sat 9–23:30 · Sun closed (souvenir shop only)</div>'
-             f'<div class="dsum"><span><b>{n}</b> to get</span><span><b>€{tot:.2f}</b></span></div></div>')
+             f'<div class="dsum"><span><b>{n}</b> to get</span><span>⚖️ <b>{kg:.2f}</b> kg</span><span><b>€{tot:.2f}</b></span></div>'
+             + (f'<div class="dt2">⚖️ {unk} item{"s" if unk > 1 else ""} not weighed yet</div>' if unk else "") + '</div>')
         h += "".join(row(x, "get") for x in get) or '<div class="dsub p-2">Nothing picked yet. Tap ＋ GET on a maybe below.</div>'
         if rcn:
             h += f'<div class="drow"><span class="dno">📒</span><div class="dtx"><b>{rcn} Reclam pick{"s" if rcn > 1 else ""}</b><div class="dsub">ticked in the guide below</div></div><div class="dr"><b>≈€{rct:.2f}</b></div></div>'
@@ -1884,7 +1889,9 @@ def server(input, output, session):
                     f'<option value="12"{" selected" if tax == 12 else ""}>12% (non-book)</option>'
                     f'<option value="0"{" selected" if tax == 0 else ""}>0%</option></select></label></div>'
                     f'<div class="bcv">{vt}</div>'
-                    f'<label class="bcna"><input type="checkbox" class="bc-na" {"checked" if b.get("ca_na") else ""} onchange="TripApp.bookCaNote(this)"> 🚫 Not sold in Canada</label>'
+                    f'<label class="bcw">⚖️ Weight (g)<input type="number" step="1" min="0" class="form-control form-control-sm bc-g" value="{b.get("g", "") or ""}" '
+                    f'placeholder="?" onchange="TripApp.bookCaNote(this)"></label>'
+                    f'<label class="bcna"><input type="checkbox" class="bc-na" {"checked" if b.get("ca_na") else ""} onchange="TripApp.bookCaNote(this)"> 🚫 Not sold in Canada → put it on my GET list</label>'
                     f'<label class="bcnote">📝 Note for the nightly sync<textarea class="form-control form-control-sm bc-note" rows="2" '
                     f'placeholder="e.g. only the German edition on Amazon.ca, please check Indigo" onchange="TripApp.bookCaNote(this)">{esc(b.get("ca_note", ""))}</textarea></label>'
                     f'<div class="ms">€1 = CA${fx:.3f} ({esc(fxsrc)}) · Visa ending 3604, no FX fee · Berlin price already includes 7% MwSt</div>'
@@ -1902,6 +1909,8 @@ def server(input, output, session):
                 ph = "".join(f'<span class="jth sm" data-rid="{esc(r)}"><img alt=""></span>' for r in rids[:3])
                 q = urllib.parse.quote_plus(" ".join(x for x in (b.get("title", ""), b.get("author", "")) if x))
                 price = f' · {b["amt"]:g} {b.get("cur", "")}' if b.get("amt") else ""
+                if b.get("g"):
+                    price += f' · ⚖️ {"≈" if b.get("g_est") else ""}{b["g"]:,.0f} g'
                 auth = f'<div class="ms">{esc(b["author"])}</div>' if b.get("author") else ""
                 note = f'<div class="ms">{esc(b["note"])}</div>' if b.get("note") else ""
                 meta = " · ".join(x for x in (b.get("where", ""), b.get("city", ""), b.get("date", "")) if x)

@@ -649,3 +649,8 @@ h5 { font-size: 1rem; font-weight: 700; padding-left: 8px; border-left: 4px soli
 
 .bcna { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .9rem; } .bcna input { width: 22px; height: 22px; }
 .bcnote { display: block; margin-top: 8px; font-size: .85rem; font-weight: 600; } .bcnote textarea { margin-top: 3px; font-size: 16px; }
+
+.dussbox .dw { flex: none; width: 62px; text-align: center; font-size: .8rem; font-weight: 800; padding: 4px 2px; border-radius: 8px; background: rgba(0,0,0,.08); color: #1a1a1a; }
+.dussbox .dw.lt { background: #CDEBD6; } .dussbox .dw.md { background: #FFD98A; } .dussbox .dw.hv { background: #D4001A; color: #fff; }
+.bcw { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .9rem; } .bcw input { width: 110px; }
+@media (max-width: 420px) { .dussbox .drow { gap: 7px; padding: 9px 8px; } .dussbox .dw { width: 54px; font-size: .74rem; } .dussbox .dtx { font-size: .92rem; } }
