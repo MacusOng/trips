@@ -14,6 +14,7 @@ from shiny import App, reactive, render, ui
 from phrases import PHRASES, CITY_LANG
 
 HERE = Path(__file__).parent
+DUSS_UNTIL = "2027-01-05"   # last day the Dussmann box + Today bar are shown
 ENC = {p.stem.replace(".enc", ""): json.loads(p.read_text()) for p in sorted((HERE / "trips").glob("*.enc.json"))}
 
 CITY_COL = {"Vancouver": "#3C5A8A", "Reykjavík": "#1B6E8C", "Amsterdam": "#CF5A26", "Berlin": "#96701A",
@@ -771,7 +772,7 @@ def server(input, output, session):
             day = days.get(td) or next((d for d in t["days"] if d["date"] >= td), None)
             if day and day["date"] != td:
                 out.append(f'<div class="hero sm">Free day — next plan: {fmt_day(day["date"])}</div>')
-        if city_by_date().get(td) == "Berlin":
+        if city_by_date().get(td) == "Berlin" or "2027-01-01" <= td <= DUSS_UNTIL:
             out.append(duss_box(t, compact=True))
         # weather for where you are (or where the trip starts)
         wcity = city_by_date().get(td) if t["start"] <= td <= t["end"] else (day["city"] if day else None)
@@ -1688,6 +1689,8 @@ def server(input, output, session):
     # ---------- Books to buy later (photo of the cover, where you saw it, price)
     def duss_box(t, compact=False):
         """🛍️ One loud box: everything still to get at Dussmann (books, merch, Reclam picks), tick as you shop."""
+        if today_str() > DUSS_UNTIL:   # after this the books simply stay in the normal list
+            return ""
         ck = tstate("checks") or {}
         get, maybe, done = [], [], []
         for b in tstate("books") or []:
