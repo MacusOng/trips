@@ -382,6 +382,10 @@ def server(input, output, session):
                 if lt.get("date") == day["date"]:
                     st2 = dict(st, time=lt.get("time") or st.get("time", ""), _resv_from=d["date"], _after=lt.get("after", ""))
                     incoming.append((k + "~L", st2, None))
+        for k, lt in later.items():   # ➕ brand-new planned stops (not in the original plan), synced with the reserved ones
+            if k.startswith("new_") and (lt or {}).get("date") == day["date"] and lt.get("text"):
+                st2 = {a: lt[a] for a in ("text", "time", "place", "lat", "lon", "hours") if lt.get(a) is not None}
+                incoming.append(("p~" + k, dict({"time": ""}, **st2, _new=k), None))
         seq = list(mine)
         for item in incoming:   # moved in from another day: slot in by time, else at the end
             aft = item[1].get("_after")
@@ -684,6 +688,8 @@ def server(input, output, session):
             mv = ((f' <a class="skp" href="#" onclick="TripApp.laterUI(\'{key}\',\'{day["date"]}\');return false">📌 later</a>' if not done and not resv else "")
                   + f' <a class="skp" href="#" onclick="TripApp.moveUI(\'{key}\',\'{day["date"]}\');return false">move</a>'
                   + (f' <span class="ms">· moved from {fmt_day(moved_from)}</span>' if moved_from else ""))
+            if s.get("_new"):
+                mv = f' <span class="resvtag">➕ added</span> <a class="skp" href="#" onclick="if(confirm(\'Remove this stop?\'))TripApp._later(\'{esc(s["_new"])}\',null);return false">remove</a>'
             sn = (snotes.get(key) or {}) if isinstance(snotes.get(key), dict) else {}
             sk += mv + (f' <a class="skp" href="#" onclick="TripApp.sNote(\'{key}\');return false">💬 {"edit note" if sn.get("text") else "note"}</a>')
             if sn.get("text"):
